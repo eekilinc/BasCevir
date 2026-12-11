@@ -57,41 +57,59 @@ jobs:
             echo "version_name=0.1.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Decode Release Keystore (if configured)
+      - name: Prepare Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         shell: bash
         run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
           if [[ -n "$KEYSTORE_BASE64" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
-            echo "KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias bascevir \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass bascevir123 \
+              -keypass bascevir123 \
+              -dname "CN=BasCevir, OU=Mobile, O=BasCevir, L=Istanbul, ST=Istanbul, C=TR"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=bascevir123" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=bascevir" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=bascevir123" >> "$GITHUB_ENV"
           fi
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Build Installable APK
+      - name: Build Installable Release APK
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ github.run_number }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease :app:assembleDebug
+        run: ./gradlew :app:assembleRelease --stacktrace
 
-      - name: Prepare APK files
+      - name: Prepare APK file
         shell: bash
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/BasCevir-${{ steps.version.outputs.tag }}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/BasCevir-${{ steps.version.outputs.tag }}-debug.apk"
           ls -lh dist/
 
-      - name: Upload APK Artifacts
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BasCevir-${{ steps.version.outputs.tag }}-apks
+          name: BasCevir-${{ steps.version.outputs.tag }}-apk
           path: dist/*.apk
           retention-days: 14
 
