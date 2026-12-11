@@ -45,13 +45,15 @@ import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
 
-private const val HOLD_THRESHOLD_MS = 350L
+private const val HOLD_THRESHOLD_MS = 400L
 
 @Composable
 fun DualMicDock(
     leftLanguage: SupportedLanguage,
     rightLanguage: SupportedLanguage,
     phase: SessionPhase,
+    hasMicPermission: Boolean,
+    onRequestMicPermission: (SpeakerSide) -> Unit,
     onMicPressStart: (SpeakerSide) -> Unit,
     onMicEnterPushToTalk: (SpeakerSide) -> Unit,
     onMicStopAndTranslate: (SpeakerSide) -> Unit,
@@ -87,6 +89,8 @@ fun DualMicDock(
                 triggerMode = if (listening?.side == SpeakerSide.LEFT) listening.triggerMode else null,
                 rmsDb = if (listening?.side == SpeakerSide.LEFT) listening.rmsDb else 0f,
                 enabled = !isTranslating,
+                hasMicPermission = hasMicPermission,
+                onRequestPermission = { onRequestMicPermission(SpeakerSide.LEFT) },
                 onPressStart = { onMicPressStart(SpeakerSide.LEFT) },
                 onEnterPushToTalk = { onMicEnterPushToTalk(SpeakerSide.LEFT) },
                 onStopAndTranslate = { onMicStopAndTranslate(SpeakerSide.LEFT) }
@@ -126,6 +130,8 @@ fun DualMicDock(
                 triggerMode = if (listening?.side == SpeakerSide.RIGHT) listening.triggerMode else null,
                 rmsDb = if (listening?.side == SpeakerSide.RIGHT) listening.rmsDb else 0f,
                 enabled = !isTranslating,
+                hasMicPermission = hasMicPermission,
+                onRequestPermission = { onRequestMicPermission(SpeakerSide.RIGHT) },
                 onPressStart = { onMicPressStart(SpeakerSide.RIGHT) },
                 onEnterPushToTalk = { onMicEnterPushToTalk(SpeakerSide.RIGHT) },
                 onStopAndTranslate = { onMicStopAndTranslate(SpeakerSide.RIGHT) }
@@ -143,6 +149,8 @@ private fun SmartHybridMicButton(
     triggerMode: MicTriggerMode?,
     rmsDb: Float,
     enabled: Boolean,
+    hasMicPermission: Boolean,
+    onRequestPermission: () -> Unit,
     onPressStart: () -> Unit,
     onEnterPushToTalk: () -> Unit,
     onStopAndTranslate: () -> Unit
@@ -152,6 +160,8 @@ private fun SmartHybridMicButton(
     val currentIsListening by rememberUpdatedState(isListeningThisSide)
     val currentTriggerMode by rememberUpdatedState(triggerMode)
     val currentEnabled by rememberUpdatedState(enabled)
+    val currentHasPermission by rememberUpdatedState(hasMicPermission)
+    val currentOnRequestPermission by rememberUpdatedState(onRequestPermission)
     val currentOnPressStart by rememberUpdatedState(onPressStart)
     val currentOnEnterPtt by rememberUpdatedState(onEnterPushToTalk)
     val currentOnStop by rememberUpdatedState(onStopAndTranslate)
@@ -198,6 +208,13 @@ private fun SmartHybridMicButton(
                             awaitFirstDown(requireUnconsumed = false)
                             if (!currentEnabled) {
                                 waitForUpOrCancellation()
+                                return@awaitEachGesture
+                            }
+
+                            // Izin henuz verilmediyse sadece izin iste; hold/stop zamanlayicisina girme
+                            if (!currentHasPermission) {
+                                waitForUpOrCancellation()
+                                currentOnRequestPermission()
                                 return@awaitEachGesture
                             }
 

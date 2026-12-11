@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.theme.BasCevirColors
+import com.bascevir.app.core.theme.BasCevirLogoMark
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
@@ -390,20 +391,7 @@ private fun EmptyConversationState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(BasCevirColors.SurfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Mic,
-                contentDescription = null,
-                tint = BasCevirColors.LeftSpeakerAccent,
-                modifier = Modifier.size(30.dp)
-            )
-        }
+        BasCevirLogoMark(size = 76.dp)
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "Konuşmaya Hazır",

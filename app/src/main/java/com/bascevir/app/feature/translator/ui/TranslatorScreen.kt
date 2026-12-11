@@ -75,9 +75,19 @@ fun TranslatorScreen(
     var showKeyboardDialog by remember { mutableStateOf(false) }
     var pendingMicSideAfterPermission by remember { mutableStateOf<SpeakerSide?>(null) }
 
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        hasMicPermission = granted
         val side = pendingMicSideAfterPermission
         pendingMicSideAfterPermission = null
         if (granted && side != null) {
@@ -91,18 +101,9 @@ fun TranslatorScreen(
         }
     }
 
-    fun handleMicPressStart(side: SpeakerSide) {
-        val hasPermission = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (hasPermission) {
-            viewModel.onMicPressStart(side)
-        } else {
-            pendingMicSideAfterPermission = side
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+    fun requestMicPermission(side: SpeakerSide) {
+        pendingMicSideAfterPermission = side
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     Column(
@@ -170,7 +171,9 @@ fun TranslatorScreen(
             leftLanguage = uiState.leftLanguage,
             rightLanguage = uiState.rightLanguage,
             phase = uiState.phase,
-            onMicPressStart = ::handleMicPressStart,
+            hasMicPermission = hasMicPermission,
+            onRequestMicPermission = ::requestMicPermission,
+            onMicPressStart = viewModel::onMicPressStart,
             onMicEnterPushToTalk = viewModel::markPushToTalkActive,
             onMicStopAndTranslate = viewModel::stopListeningAndTranslate,
             onOpenKeyboardInput = { showKeyboardDialog = true }

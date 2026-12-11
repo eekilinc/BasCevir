@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bascevir.app.core.theme.BasCevirColors
+import com.bascevir.app.core.theme.BasCevirLogoMark
 import com.bascevir.app.feature.translator.domain.TranslationMode
 
 @Composable
@@ -95,12 +96,16 @@ fun TopHeaderBar(
 
         // Orta Baslik & Canli Mod Rozeti
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "BasÇevir",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = BasCevirColors.TextPrimary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasCevirLogoMark(size = 24.dp)
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = "BasÇevir",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = BasCevirColors.TextPrimary
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 2.dp)

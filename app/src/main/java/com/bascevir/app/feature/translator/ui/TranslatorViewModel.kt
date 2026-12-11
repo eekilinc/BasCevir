@@ -46,6 +46,7 @@ class TranslatorViewModel(
         observeOnlineStatus()
         observePreferences()
         refreshDownloadedModels()
+        speechController.warmUp()
     }
 
     private fun observeOnlineStatus() {
