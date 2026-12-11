@@ -36,6 +36,7 @@ captures/
 .cxx/
 
 # OS & Editor
+.vscode/
 .DS_Store
 Thumbs.db
 *.swp

@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -27,18 +28,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -61,6 +65,8 @@ import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslatorUiState
+import com.bascevir.app.feature.translator.domain.VoiceGender
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +77,8 @@ fun ModeAndPacksSheet(
     onSelectMode: (TranslationMode) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onChangeSpeechRate: (Float) -> Unit,
+    onSelectVoiceGender: (VoiceGender) -> Unit,
+    onPreviewVoice: () -> Unit,
     onSaveApiKey: (String) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onDownloadModel: (String) -> Unit,
@@ -98,7 +106,7 @@ fun ModeAndPacksSheet(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Mod & Ayarlar") }
+                    text = { Text("Mod & Ses Ayarları") }
                 )
                 Tab(
                     selected = selectedTab == 1,
@@ -115,6 +123,8 @@ fun ModeAndPacksSheet(
                     onSelectMode = onSelectMode,
                     onToggleAutoSpeak = onToggleAutoSpeak,
                     onChangeSpeechRate = onChangeSpeechRate,
+                    onSelectVoiceGender = onSelectVoiceGender,
+                    onPreviewVoice = onPreviewVoice,
                     onSaveApiKey = onSaveApiKey
                 )
             } else {
@@ -135,6 +145,8 @@ private fun ModeAndSettingsTab(
     onSelectMode: (TranslationMode) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onChangeSpeechRate: (Float) -> Unit,
+    onSelectVoiceGender: (VoiceGender) -> Unit,
+    onPreviewVoice: () -> Unit,
     onSaveApiKey: (String) -> Unit
 ) {
     var apiKeyInput by remember(uiState.geminiApiKey) { mutableStateOf(uiState.geminiApiKey) }
@@ -175,6 +187,13 @@ private fun ModeAndSettingsTab(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        Text(
+            text = "Seslendirme Ayarları",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = BasCevirColors.TextPrimary
+        )
+
         // Otomatik Seslendirme
         Row(
             modifier = Modifier
@@ -205,31 +224,165 @@ private fun ModeAndSettingsTab(
             )
         }
 
-        // Konusma Hizi
+        // Ses Cinsiyeti (Varsayilan / Kadin / Erkek)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(BasCevirColors.SurfaceElevated)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Ses Seçimi (Kadın / Erkek)",
+                    color = BasCevirColors.TextPrimary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp
+                )
+                OutlinedButton(
+                    onClick = onPreviewVoice,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 10.dp,
+                        vertical = 4.dp
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = BasCevirColors.RightSpeakerAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Sesi Dene",
+                        color = BasCevirColors.RightSpeakerAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val options = listOf(
+                    VoiceGender.DEFAULT to "Varsayılan",
+                    VoiceGender.FEMALE to "Kadın",
+                    VoiceGender.MALE to "Erkek"
+                )
+                options.forEach { (gender, label) ->
+                    val selected = uiState.voiceGender == gender
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectVoiceGender(gender) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BasCevirColors.RightSpeakerAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = BasCevirColors.RightSpeakerAccent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Text(
+                text = "Cihazdaki yüklü seslere göre seçer; tek ses varsa doğal ton uyarlaması uygular.",
+                color = BasCevirColors.TextSecondary,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        // Konusma Hizi (0.50x - 1.50x + Hizli On Ayarlar)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             val formattedRate = ((uiState.speechRate * 100).roundToInt() / 100f)
-            Text(
-                text = "Seslendirme Hızı: ${formattedRate}x",
-                color = BasCevirColors.TextPrimary,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp
-            )
+            val rateLabel = when {
+                formattedRate <= 0.65f -> "Çok Yavaş"
+                formattedRate <= 0.85f -> "Yavaş"
+                formattedRate <= 1.10f -> "Normal"
+                else -> "Hızlı"
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Seslendirme Hızı",
+                    color = BasCevirColors.TextPrimary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = "$rateLabel (${formattedRate}x)",
+                    color = BasCevirColors.LeftSpeakerAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            }
+
             Slider(
                 value = uiState.speechRate,
-                onValueChange = onChangeSpeechRate,
-                valueRange = 0.75f..1.25f,
-                steps = 4,
+                onValueChange = { raw ->
+                    val snapped = ((raw * 20).roundToInt() / 20f).coerceIn(0.50f, 1.50f)
+                    onChangeSpeechRate(snapped)
+                },
+                valueRange = 0.50f..1.50f,
+                steps = 19,
                 colors = SliderDefaults.colors(
-                    thumbColor = BasCevirColors.RightSpeakerAccent,
-                    activeTrackColor = BasCevirColors.RightSpeakerAccent
+                    thumbColor = BasCevirColors.LeftSpeakerAccent,
+                    activeTrackColor = BasCevirColors.LeftSpeakerAccent
                 )
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val presets = listOf(
+                    0.60f to "Çok Yavaş",
+                    0.80f to "Yavaş",
+                    1.00f to "Normal",
+                    1.25f to "Hızlı"
+                )
+                presets.forEach { (rate, label) ->
+                    val isPresetActive = abs(uiState.speechRate - rate) < 0.03f
+                    FilterChip(
+                        selected = isPresetActive,
+                        onClick = { onChangeSpeechRate(rate) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = BasCevirColors.LeftSpeakerAccent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // Opsiyonel Gemini API Anahtari
@@ -384,7 +537,11 @@ private fun OfflinePacksTab(
                     fontSize = 14.sp
                 )
                 Text(
-                    text = "Her offline dil paketi yaklaşık ~30 MB yer kaplar",
+                    text = if (uiState.wifiOnlyDownload) {
+                        "Her paket ~30 MB · Mobil veriyle indirmek için kapatın"
+                    } else {
+                        "Mobil veri ve Wi-Fi üzerinden indirilebilir (~30 MB)"
+                    },
                     color = BasCevirColors.TextSecondary,
                     fontSize = 12.sp
                 )

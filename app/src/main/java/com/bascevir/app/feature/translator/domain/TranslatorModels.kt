@@ -24,6 +24,12 @@ enum class TranslationSource {
     OFFLINE
 }
 
+enum class VoiceGender {
+    DEFAULT,
+    FEMALE,
+    MALE
+}
+
 data class TranslationMessage(
     val id: String,
     val side: SpeakerSide,
@@ -63,6 +69,7 @@ data class TranslatorUiState(
     val isOnline: Boolean = true,
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
+    val voiceGender: VoiceGender = VoiceGender.DEFAULT,
     val faceToFaceMode: Boolean = false,
     val wifiOnlyDownload: Boolean = true,
     val geminiApiKey: String = "",

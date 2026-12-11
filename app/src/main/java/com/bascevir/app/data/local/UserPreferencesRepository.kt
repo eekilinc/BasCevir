@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.feature.translator.domain.TranslationMode
+import com.bascevir.app.feature.translator.domain.VoiceGender
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -23,6 +24,7 @@ data class UserPreferences(
     val translationMode: TranslationMode = TranslationMode.AUTO,
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
+    val voiceGender: VoiceGender = VoiceGender.DEFAULT,
     val geminiApiKey: String = "",
     val wifiOnlyDownload: Boolean = true
 )
@@ -35,6 +37,7 @@ interface UserPreferencesStore {
     suspend fun setTranslationMode(mode: TranslationMode)
     suspend fun setAutoSpeak(enabled: Boolean)
     suspend fun setSpeechRate(rate: Float)
+    suspend fun setVoiceGender(gender: VoiceGender)
     suspend fun setGeminiApiKey(apiKey: String)
     suspend fun setWifiOnlyDownload(wifiOnly: Boolean)
 }
@@ -49,6 +52,7 @@ class UserPreferencesRepository(
         val TRANSLATION_MODE = stringPreferencesKey("translation_mode")
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
+        val VOICE_GENDER = stringPreferencesKey("voice_gender")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
     }
@@ -59,12 +63,17 @@ class UserPreferencesRepository(
             val parsedMode = runCatching { TranslationMode.valueOf(modeName) }
                 .getOrDefault(TranslationMode.AUTO)
 
+            val genderName = prefs[Keys.VOICE_GENDER] ?: VoiceGender.DEFAULT.name
+            val parsedGender = runCatching { VoiceGender.valueOf(genderName) }
+                .getOrDefault(VoiceGender.DEFAULT)
+
             UserPreferences(
                 leftLanguageId = prefs[Keys.LEFT_LANGUAGE_ID] ?: SupportedLanguages.Turkish.id,
                 rightLanguageId = prefs[Keys.RIGHT_LANGUAGE_ID] ?: SupportedLanguages.EnglishUS.id,
                 translationMode = parsedMode,
                 autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
-                speechRate = prefs[Keys.SPEECH_RATE] ?: 1.0f,
+                speechRate = (prefs[Keys.SPEECH_RATE] ?: 1.0f).coerceIn(0.50f, 1.50f),
+                voiceGender = parsedGender,
                 geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
                 wifiOnlyDownload = prefs[Keys.WIFI_ONLY_DOWNLOAD] ?: true
             )
@@ -94,7 +103,11 @@ class UserPreferencesRepository(
     }
 
     override suspend fun setSpeechRate(rate: Float) {
-        context.userPreferencesDataStore.edit { it[Keys.SPEECH_RATE] = rate.coerceIn(0.75f, 1.25f) }
+        context.userPreferencesDataStore.edit { it[Keys.SPEECH_RATE] = rate.coerceIn(0.50f, 1.50f) }
+    }
+
+    override suspend fun setVoiceGender(gender: VoiceGender) {
+        context.userPreferencesDataStore.edit { it[Keys.VOICE_GENDER] = gender.name }
     }
 
     override suspend fun setGeminiApiKey(apiKey: String) {

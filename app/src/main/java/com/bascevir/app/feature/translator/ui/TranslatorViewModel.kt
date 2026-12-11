@@ -17,6 +17,7 @@ import com.bascevir.app.feature.translator.domain.SpeakerSide
 import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslatorUiState
+import com.bascevir.app.feature.translator.domain.VoiceGender
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +73,7 @@ class TranslatorViewModel(
                         translationMode = prefs.translationMode,
                         autoSpeak = prefs.autoSpeak,
                         speechRate = prefs.speechRate,
+                        voiceGender = prefs.voiceGender,
                         geminiApiKey = prefs.geminiApiKey,
                         hasEffectiveOnlineKey = hasKey,
                         wifiOnlyDownload = prefs.wifiOnlyDownload
@@ -127,9 +129,49 @@ class TranslatorViewModel(
     }
 
     fun setSpeechRate(rate: Float) {
-        val clamped = rate.coerceIn(0.75f, 1.25f)
+        val clamped = rate.coerceIn(0.50f, 1.50f)
         _uiState.update { it.copy(speechRate = clamped) }
         viewModelScope.launch { preferencesStore.setSpeechRate(clamped) }
+    }
+
+    fun setVoiceGender(gender: VoiceGender) {
+        _uiState.update { it.copy(voiceGender = gender) }
+        viewModelScope.launch { preferencesStore.setVoiceGender(gender) }
+    }
+
+    fun previewVoice() {
+        val state = _uiState.value
+        val previewLang = state.rightLanguage
+        val sampleText = when (previewLang.bcp47Tag.substringBefore("-").lowercase()) {
+            "tr" -> "Merhaba, seslendirme hızı ve ses tonu bu şekilde duyuluyor."
+            "en" -> "Hello, this is how the voice speed and tone sound."
+            "de" -> "Hallo, so klingen die Sprechgeschwindigkeit und die Stimme."
+            "fr" -> "Bonjour, voici le rendu de la vitesse et de la voix."
+            "es" -> "Hola, así suenan la velocidad y el tono de voz."
+            "zh" -> "你好，这是当前的语速和声音效果。"
+            "ar" -> "مرحبا، هكذا يبدو الصوت وسرعة القراءة."
+            "ru" -> "Привет, вот так звучит голос и скорость речи."
+            "ja" -> "こんにちは、現在の音声と読み上げ速度のテストです。"
+            "ko" -> "안녕하세요, 현재 음성과 읽기 속도 테스트입니다."
+            "it" -> "Ciao, ecco come suonano la voce e la velocità di lettura."
+            else -> "Hello, this is a voice speed and gender preview."
+        }
+
+        val preferOffline = state.translationMode == TranslationMode.OFFLINE_ONLY || !state.isOnline
+        ttsController.stop()
+        ttsController.speak(
+            text = sampleText,
+            bcp47Tag = previewLang.bcp47Tag,
+            utteranceId = "preview_${System.currentTimeMillis()}",
+            speechRate = state.speechRate,
+            voiceGender = state.voiceGender,
+            preferOffline = preferOffline,
+            onStart = {},
+            onDone = {},
+            onError = { errorMsg ->
+                _uiState.update { it.copy(phase = SessionPhase.Error(errorMsg)) }
+            }
+        )
     }
 
     fun setGeminiApiKey(apiKey: String) {
@@ -362,12 +404,17 @@ class TranslatorViewModel(
             speechController.cancel()
         }
 
+        val state = _uiState.value
+        val preferOffline = state.translationMode == TranslationMode.OFFLINE_ONLY || !state.isOnline
+
         _uiState.update { it.copy(phase = SessionPhase.Speaking(message.id)) }
         ttsController.speak(
             text = message.translatedText,
             bcp47Tag = message.targetLanguage.bcp47Tag,
             utteranceId = message.id,
-            speechRate = _uiState.value.speechRate,
+            speechRate = state.speechRate,
+            voiceGender = state.voiceGender,
+            preferOffline = preferOffline,
             onStart = {
                 _uiState.update { it.copy(phase = SessionPhase.Speaking(message.id)) }
             },

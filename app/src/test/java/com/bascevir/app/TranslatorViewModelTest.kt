@@ -15,6 +15,7 @@ import com.bascevir.app.feature.translator.domain.TranslationEngine
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
+import com.bascevir.app.feature.translator.domain.VoiceGender
 import com.bascevir.app.feature.translator.ui.TranslatorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,6 +70,8 @@ class TranslatorViewModelTest {
 
     private class FakeTtsController : TtsController {
         var spokenTexts = mutableListOf<String>()
+        var lastSpeechRate: Float? = null
+        var lastVoiceGender: VoiceGender? = null
         var stopCount = 0
         var lastOnDone: (() -> Unit)? = null
 
@@ -77,11 +80,15 @@ class TranslatorViewModelTest {
             bcp47Tag: String,
             utteranceId: String,
             speechRate: Float,
+            voiceGender: VoiceGender,
+            preferOffline: Boolean,
             onStart: () -> Unit,
             onDone: () -> Unit,
             onError: (String) -> Unit
         ) {
             spokenTexts.add(text)
+            lastSpeechRate = speechRate
+            lastVoiceGender = voiceGender
             lastOnDone = onDone
             onStart()
         }
@@ -119,6 +126,10 @@ class TranslatorViewModelTest {
 
         override suspend fun setSpeechRate(rate: Float) {
             state.value = state.value.copy(speechRate = rate)
+        }
+
+        override suspend fun setVoiceGender(gender: VoiceGender) {
+            state.value = state.value.copy(voiceGender = gender)
         }
 
         override suspend fun setGeminiApiKey(apiKey: String) {
@@ -228,5 +239,24 @@ class TranslatorViewModelTest {
         val listeningPhase = vm.uiState.value.phase as SessionPhase.Listening
         assertEquals(SpeakerSide.RIGHT, listeningPhase.side)
         assertEquals("en-US", speech.lastBcp47)
+    }
+
+    @Test
+    fun slowSpeechRateAndVoiceGenderApplyToPreviewAndPersistence() = runTest {
+        val tts = FakeTtsController()
+        val vm = createViewModel(tts = tts)
+        advanceUntilIdle()
+
+        vm.setSpeechRate(0.55f)
+        vm.setVoiceGender(VoiceGender.MALE)
+        advanceUntilIdle()
+
+        assertEquals(0.55f, vm.uiState.value.speechRate, 0.001f)
+        assertEquals(VoiceGender.MALE, vm.uiState.value.voiceGender)
+
+        vm.previewVoice()
+        assertEquals(0.55f, tts.lastSpeechRate ?: 0f, 0.001f)
+        assertEquals(VoiceGender.MALE, tts.lastVoiceGender)
+        assertEquals(1, tts.spokenTexts.size)
     }
 }

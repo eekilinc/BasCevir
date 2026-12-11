@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +71,18 @@ fun TranslatorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val currentView = LocalView.current
+
+    // Dinleme veya seslendirme sirasinda ekran kararmasin
+    val keepScreenOn = uiState.phase is SessionPhase.Listening ||
+        uiState.phase is SessionPhase.Translating ||
+        uiState.phase is SessionPhase.Speaking
+    DisposableEffect(currentView, keepScreenOn) {
+        currentView.keepScreenOn = keepScreenOn
+        onDispose {
+            currentView.keepScreenOn = false
+        }
+    }
 
     var pickerSide by remember { mutableStateOf<SpeakerSide?>(null) }
     var showModeSheet by remember { mutableStateOf(false) }
@@ -136,6 +151,32 @@ fun TranslatorScreen(
             onSwapClick = viewModel::swapLanguages
         )
 
+        if (uiState.faceToFaceMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BasCevirColors.RightSpeakerAccent.copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Yüz Yüze Mod açık · Sol kartlar karşı taraf için 180° çevrili",
+                    color = BasCevirColors.RightSpeakerAccent,
+                    fontSize = 11.sp
+                )
+                Text(
+                    text = "Kapat",
+                    color = BasCevirColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = viewModel::toggleFaceToFaceMode)
+                )
+            }
+        }
+
         ConversationFeed(
             messages = uiState.messages,
             phase = uiState.phase,
@@ -197,6 +238,8 @@ fun TranslatorScreen(
             onSelectMode = viewModel::setTranslationMode,
             onToggleAutoSpeak = viewModel::setAutoSpeak,
             onChangeSpeechRate = viewModel::setSpeechRate,
+            onSelectVoiceGender = viewModel::setVoiceGender,
+            onPreviewVoice = viewModel::previewVoice,
             onSaveApiKey = { key ->
                 viewModel.setGeminiApiKey(key)
                 Toast.makeText(context, "API anahtarı kaydedildi", Toast.LENGTH_SHORT).show()
