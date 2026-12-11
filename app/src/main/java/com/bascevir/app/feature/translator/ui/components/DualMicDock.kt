@@ -53,6 +53,7 @@ fun DualMicDock(
     rightLanguage: SupportedLanguage,
     phase: SessionPhase,
     hasMicPermission: Boolean,
+    hapticEnabled: Boolean,
     onRequestMicPermission: (SpeakerSide) -> Unit,
     onMicPressStart: (SpeakerSide) -> Unit,
     onMicEnterPushToTalk: (SpeakerSide) -> Unit,
@@ -70,7 +71,7 @@ fun DualMicDock(
             .background(BasCevirColors.Surface)
             .border(
                 width = 1.dp,
-                color = BasCevirColors.Border.copy(alpha = 0.6f),
+                color = BasCevirColors.Border.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
             )
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -85,11 +86,13 @@ fun DualMicDock(
                 side = SpeakerSide.LEFT,
                 languageName = leftLanguage.displayName,
                 accentColor = BasCevirColors.LeftSpeakerAccent,
+                onAccentColor = BasCevirColors.OnAccent,
                 isListeningThisSide = listening?.side == SpeakerSide.LEFT,
                 triggerMode = if (listening?.side == SpeakerSide.LEFT) listening.triggerMode else null,
                 rmsDb = if (listening?.side == SpeakerSide.LEFT) listening.rmsDb else 0f,
                 enabled = !isTranslating,
                 hasMicPermission = hasMicPermission,
+                hapticEnabled = hapticEnabled,
                 onRequestPermission = { onRequestMicPermission(SpeakerSide.LEFT) },
                 onPressStart = { onMicPressStart(SpeakerSide.LEFT) },
                 onEnterPushToTalk = { onMicEnterPushToTalk(SpeakerSide.LEFT) },
@@ -126,11 +129,13 @@ fun DualMicDock(
                 side = SpeakerSide.RIGHT,
                 languageName = rightLanguage.displayName,
                 accentColor = BasCevirColors.RightSpeakerAccent,
+                onAccentColor = BasCevirColors.OnAccent,
                 isListeningThisSide = listening?.side == SpeakerSide.RIGHT,
                 triggerMode = if (listening?.side == SpeakerSide.RIGHT) listening.triggerMode else null,
                 rmsDb = if (listening?.side == SpeakerSide.RIGHT) listening.rmsDb else 0f,
                 enabled = !isTranslating,
                 hasMicPermission = hasMicPermission,
+                hapticEnabled = hapticEnabled,
                 onRequestPermission = { onRequestMicPermission(SpeakerSide.RIGHT) },
                 onPressStart = { onMicPressStart(SpeakerSide.RIGHT) },
                 onEnterPushToTalk = { onMicEnterPushToTalk(SpeakerSide.RIGHT) },
@@ -145,11 +150,13 @@ private fun SmartHybridMicButton(
     side: SpeakerSide,
     languageName: String,
     accentColor: Color,
+    onAccentColor: Color,
     isListeningThisSide: Boolean,
     triggerMode: MicTriggerMode?,
     rmsDb: Float,
     enabled: Boolean,
     hasMicPermission: Boolean,
+    hapticEnabled: Boolean,
     onRequestPermission: () -> Unit,
     onPressStart: () -> Unit,
     onEnterPushToTalk: () -> Unit,
@@ -161,6 +168,7 @@ private fun SmartHybridMicButton(
     val currentTriggerMode by rememberUpdatedState(triggerMode)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentHasPermission by rememberUpdatedState(hasMicPermission)
+    val currentHapticEnabled by rememberUpdatedState(hapticEnabled)
     val currentOnRequestPermission by rememberUpdatedState(onRequestPermission)
     val currentOnPressStart by rememberUpdatedState(onPressStart)
     val currentOnEnterPtt by rememberUpdatedState(onEnterPushToTalk)
@@ -179,7 +187,6 @@ private fun SmartHybridMicButton(
             modifier = Modifier.size(88.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Canli ses seviyesi halkasi
             if (isListeningThisSide) {
                 Box(
                     modifier = Modifier
@@ -211,23 +218,24 @@ private fun SmartHybridMicButton(
                                 return@awaitEachGesture
                             }
 
-                            // Izin henuz verilmediyse sadece izin iste; hold/stop zamanlayicisina girme
                             if (!currentHasPermission) {
                                 waitForUpOrCancellation()
                                 currentOnRequestPermission()
                                 return@awaitEachGesture
                             }
 
-                            // Durum 1: Bu taraf zaten TOGGLE modunda dinliyorsa -> dokununca durdur & cevir
                             if (currentIsListening && currentTriggerMode == MicTriggerMode.TOGGLE) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (currentHapticEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                                 currentOnStop()
                                 waitForUpOrCancellation()
                                 return@awaitEachGesture
                             }
 
-                            // Durum 2: Yeni dinleme baslat (hemen parmak inince, ilk hece kaybolmaz!)
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (currentHapticEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
                             currentOnPressStart()
 
                             val upBeforeThreshold = withTimeoutOrNull(HOLD_THRESHOLD_MS) {
@@ -235,14 +243,14 @@ private fun SmartHybridMicButton(
                             }
 
                             if (upBeforeThreshold != null) {
-                                // Kisa dokunus (<350ms) -> Toggle modunda dinlemeye devam et
                                 return@awaitEachGesture
                             }
 
-                            // >=350ms basili tutuldu -> Push-to-Talk moduna gec ve birakilmasini bekle
                             currentOnEnterPtt()
                             waitForUpOrCancellation()
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (currentHapticEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                             currentOnStop()
                         }
                     },
@@ -255,7 +263,7 @@ private fun SmartHybridMicButton(
                         Icons.Rounded.Mic
                     },
                     contentDescription = "$languageName Mikrofon",
-                    tint = if (isListeningThisSide) Color(0xFF0D0F14) else accentColor,
+                    tint = if (isListeningThisSide) onAccentColor else accentColor,
                     modifier = Modifier.size(32.dp)
                 )
             }

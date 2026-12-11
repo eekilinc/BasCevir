@@ -30,6 +30,18 @@ enum class VoiceGender {
     MALE
 }
 
+enum class AppThemeMode {
+    SYSTEM,
+    DARK,
+    LIGHT
+}
+
+enum class FontScaleOption(val multiplier: Float, val label: String) {
+    SMALL(0.90f, "Küçük"),
+    NORMAL(1.00f, "Normal"),
+    LARGE(1.18f, "Büyük")
+}
+
 data class TranslationMessage(
     val id: String,
     val side: SpeakerSide,
@@ -70,6 +82,11 @@ data class TranslatorUiState(
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
     val voiceGender: VoiceGender = VoiceGender.DEFAULT,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val fontScale: FontScaleOption = FontScaleOption.NORMAL,
+    val hapticEnabled: Boolean = true,
+    val keepScreenOnEnabled: Boolean = true,
+    val saveHistoryEnabled: Boolean = true,
     val faceToFaceMode: Boolean = false,
     val wifiOnlyDownload: Boolean = true,
     val geminiApiKey: String = "",

@@ -4,6 +4,7 @@ import android.app.Application
 import com.bascevir.app.core.audio.AndroidSpeechRecognitionManager
 import com.bascevir.app.core.audio.AndroidTtsManager
 import com.bascevir.app.core.network.NetworkMonitor
+import com.bascevir.app.data.local.JsonConversationHistoryRepository
 import com.bascevir.app.data.local.UserPreferencesRepository
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.OfflineTranslationEngine
@@ -34,6 +35,7 @@ class AppContainer(
 ) {
     val networkMonitor = NetworkMonitor(app)
     val preferencesRepository = UserPreferencesRepository(app)
+    val historyRepository = JsonConversationHistoryRepository(app)
     val offlineEngine = OfflineTranslationEngine()
 
     private val cachedUserApiKey = MutableStateFlow("")
@@ -67,6 +69,7 @@ class AppContainer(
             coordinator = hybridCoordinator,
             offlineModelManager = offlineEngine,
             preferencesStore = preferencesRepository,
+            historyStore = historyRepository,
             isOnlineFlow = networkMonitor.isOnline,
             buildConfigApiKey = BuildConfig.GEMINI_API_KEY
         )

@@ -25,8 +25,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,10 +36,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,11 +48,15 @@ import androidx.compose.ui.unit.sp
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.core.theme.BasCevirLogoMark
+import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
 import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationSource
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ConversationFeed(
@@ -60,8 +65,11 @@ fun ConversationFeed(
     leftLanguage: SupportedLanguage,
     rightLanguage: SupportedLanguage,
     faceToFaceMode: Boolean,
+    fontScale: FontScaleOption,
     onReplayMessage: (TranslationMessage) -> Unit,
+    onOpenFullscreen: (TranslationMessage) -> Unit,
     onCopyText: (String) -> Unit,
+    onShareMessage: (TranslationMessage) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onCancelListening: () -> Unit,
     modifier: Modifier = Modifier
@@ -98,8 +106,11 @@ fun ConversationFeed(
                 message = msg,
                 isSpeaking = isSpeaking,
                 flipUpsideDown = faceToFaceMode && msg.side == SpeakerSide.LEFT,
+                fontScale = fontScale,
                 onReplayClick = { onReplayMessage(msg) },
+                onFullscreenClick = { onOpenFullscreen(msg) },
                 onCopyClick = { onCopyText(msg.translatedText) },
+                onShareClick = { onShareMessage(msg) },
                 onDeleteClick = { onDeleteMessage(msg.id) }
             )
         }
@@ -130,16 +141,32 @@ private fun TranslationMessageCard(
     message: TranslationMessage,
     isSpeaking: Boolean,
     flipUpsideDown: Boolean,
+    fontScale: FontScaleOption,
     onReplayClick: () -> Unit,
+    onFullscreenClick: () -> Unit,
     onCopyClick: () -> Unit,
+    onShareClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val isLeft = message.side == SpeakerSide.LEFT
     val accentColor = if (isLeft) BasCevirColors.LeftSpeakerAccent else BasCevirColors.RightSpeakerAccent
-    val cardBg = if (isLeft) Color(0xFF1A1916) else Color(0xFF131B24)
+    val cardBg = if (isLeft) BasCevirColors.LeftCardBackground else BasCevirColors.RightCardBackground
 
-    val startPadding = if (isLeft) 0.dp else 18.dp
-    val endPadding = if (isLeft) 18.dp else 0.dp
+    val startPadding = if (isLeft) 0.dp else 16.dp
+    val endPadding = if (isLeft) 16.dp else 0.dp
+
+    val timeLabel = remember(message.timestampMillis) {
+        if (message.timestampMillis > 0L) {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestampMillis))
+        } else {
+            ""
+        }
+    }
+
+    val originalSize = (14f * fontScale.multiplier).sp
+    val originalLineHeight = (19f * fontScale.multiplier).sp
+    val translatedSize = (19f * fontScale.multiplier).sp
+    val translatedLineHeight = (25f * fontScale.multiplier).sp
 
     Box(
         modifier = Modifier
@@ -163,13 +190,16 @@ private fun TranslationMessageCard(
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            // Ust meta satiri: Dil yonu + Online/Offline rozeti + Kopyala/Sil
+            // Ust meta satiri: Dil yonu + Online/Offline + Saat + Aksiyonlar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
@@ -181,22 +211,49 @@ private fun TranslationMessageCard(
                         text = "${message.sourceLanguage.displayName} → ${message.targetLanguage.displayName}",
                         color = accentColor,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     SourceChip(source = message.translationSource)
+                    if (timeLabel.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = timeLabel,
+                            color = BasCevirColors.TextSecondary.copy(alpha = 0.75f),
+                            fontSize = 10.sp
+                        )
+                    }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Fullscreen,
+                        contentDescription = "Tam Ekran Göster",
+                        tint = BasCevirColors.TextSecondary,
+                        modifier = Modifier
+                            .size(19.dp)
+                            .clickable(onClick = onFullscreenClick)
+                    )
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = "Kopyala",
                         tint = BasCevirColors.TextSecondary,
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(17.dp)
                             .clickable(onClick = onCopyClick)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Paylaş",
+                        tint = BasCevirColors.TextSecondary,
+                        modifier = Modifier
+                            .size(17.dp)
+                            .clickable(onClick = onShareClick)
+                    )
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Sil",
@@ -210,25 +267,29 @@ private fun TranslationMessageCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Ana icerik + Sagda belirgin Tekrar Seslendir (Hoparlor) butonu
+            // Ana icerik (dokununca tam ekran buyuk punto acilir) + Sagda Hoparlor butonu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onFullscreenClick)
+                ) {
                     Text(
                         text = message.originalText,
                         color = BasCevirColors.TextSecondary,
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp
+                        fontSize = originalSize,
+                        lineHeight = originalLineHeight
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = message.translatedText,
                         color = BasCevirColors.TextPrimary,
-                        fontSize = 19.sp,
+                        fontSize = translatedSize,
                         fontWeight = FontWeight.SemiBold,
-                        lineHeight = 25.sp
+                        lineHeight = translatedLineHeight
                     )
                 }
 
@@ -251,7 +312,7 @@ private fun TranslationMessageCard(
                             Icons.AutoMirrored.Rounded.VolumeUp
                         },
                         contentDescription = if (isSpeaking) "Durdur" else "Tekrar Dinle",
-                        tint = if (isSpeaking) Color(0xFF0D0F14) else accentColor,
+                        tint = if (isSpeaking) BasCevirColors.OnAccent else accentColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -263,7 +324,7 @@ private fun TranslationMessageCard(
 @Composable
 private fun SourceChip(source: TranslationSource) {
     val (label, color) = when (source) {
-        TranslationSource.ONLINE -> "AI Online" to BasCevirColors.OnlineGreen
+        TranslationSource.ONLINE -> "AI" to BasCevirColors.OnlineGreen
         TranslationSource.OFFLINE -> "Offline" to BasCevirColors.OfflineOrange
     }
     Text(
@@ -274,7 +335,7 @@ private fun SourceChip(source: TranslationSource) {
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .padding(horizontal = 5.dp, vertical = 2.dp)
     )
 }
 
@@ -410,7 +471,7 @@ private fun EmptyConversationState(
         Text(
             text = "Kısa dokunuş = Aç/Kapat · Basılı tut = Bırakınca çevir",
             fontSize = 12.sp,
-            color = BasCevirColors.TextSecondary.copy(alpha = 0.8f),
+            color = BasCevirColors.TextSecondary.copy(alpha = 0.85f),
             textAlign = TextAlign.Center
         )
     }

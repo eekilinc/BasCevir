@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,9 +41,10 @@ fun TopHeaderBar(
     hasOnlineApiKey: Boolean,
     hasMessages: Boolean,
     faceToFaceMode: Boolean,
-    onClearMessages: () -> Unit,
+    onRequestClearMessages: () -> Unit,
     onToggleFaceToFace: () -> Unit,
     onOpenModeAndPacks: () -> Unit,
+    onOpenGeneralSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isEffectivelyOnline = when (translationMode) {
@@ -66,7 +68,7 @@ fun TopHeaderBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -84,7 +86,7 @@ fun TopHeaderBar(
                 )
             }
             if (hasMessages) {
-                IconButton(onClick = onClearMessages) {
+                IconButton(onClick = onRequestClearMessages) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Sohbeti Temizle",
@@ -125,29 +127,50 @@ fun TopHeaderBar(
             }
         }
 
-        // Sag Kure ikonu: Mod & Offline Dil Paketleri Menusu
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(BasCevirColors.Surface)
-                .border(1.dp, BasCevirColors.Border, RoundedCornerShape(14.dp))
-                .clickable(onClick = onOpenModeAndPacks)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+        // Sag aksiyonlar: Kure (Mod & Offline Paketler) + Ayarlar (Genel & Hakkinda)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BasCevirColors.Surface)
+                    .border(1.dp, BasCevirColors.Border, RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenModeAndPacks)
+                    .padding(horizontal = 9.dp, vertical = 7.dp)
+            ) {
+                Box {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = "Mod ve Offline Dil Paketleri",
+                        tint = BasCevirColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .align(Alignment.TopEnd)
+                            .clip(CircleShape)
+                            .background(statusDotColor)
+                            .border(1.5.dp, BasCevirColors.Surface, CircleShape)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BasCevirColors.Surface)
+                    .border(1.dp, BasCevirColors.Border, RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenGeneralSettings)
+                    .padding(horizontal = 9.dp, vertical = 7.dp)
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = "Mod ve Offline Dil Paketleri",
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Genel Ayarlar ve Hakkında",
                     tint = BasCevirColors.TextPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .align(Alignment.TopEnd)
-                        .clip(CircleShape)
-                        .background(statusDotColor)
-                        .border(1.5.dp, BasCevirColors.Surface, CircleShape)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

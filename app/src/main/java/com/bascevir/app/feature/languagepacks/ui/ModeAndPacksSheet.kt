@@ -1,10 +1,13 @@
 package com.bascevir.app.feature.languagepacks.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,18 +21,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,14 +63,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bascevir.app.BuildConfig
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.theme.BasCevirColors
+import com.bascevir.app.core.theme.BasCevirLogoMark
+import com.bascevir.app.feature.translator.domain.AppThemeMode
+import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslatorUiState
 import com.bascevir.app.feature.translator.domain.VoiceGender
@@ -83,10 +96,16 @@ fun ModeAndPacksSheet(
     onToggleWifiOnly: (Boolean) -> Unit,
     onDownloadModel: (String) -> Unit,
     onDeleteModel: (String) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectFontScale: (FontScaleOption) -> Unit,
+    onToggleHaptic: (Boolean) -> Unit,
+    onToggleKeepScreenOn: (Boolean) -> Unit,
+    onToggleSaveHistory: (Boolean) -> Unit,
+    onResetSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -106,19 +125,24 @@ fun ModeAndPacksSheet(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Mod & Ses Ayarları") }
+                    text = { Text("Ses & Mod", maxLines = 1, fontSize = 13.sp) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Offline Paketler") }
+                    text = { Text("Paketler", maxLines = 1, fontSize = 13.sp) }
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text("Genel & Hakkında", maxLines = 1, fontSize = 13.sp) }
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (selectedTab == 0) {
-                ModeAndSettingsTab(
+            when (selectedTab) {
+                0 -> ModeAndSettingsTab(
                     uiState = uiState,
                     onSelectMode = onSelectMode,
                     onToggleAutoSpeak = onToggleAutoSpeak,
@@ -127,12 +151,22 @@ fun ModeAndPacksSheet(
                     onPreviewVoice = onPreviewVoice,
                     onSaveApiKey = onSaveApiKey
                 )
-            } else {
-                OfflinePacksTab(
+
+                1 -> OfflinePacksTab(
                     uiState = uiState,
                     onToggleWifiOnly = onToggleWifiOnly,
                     onDownloadModel = onDownloadModel,
                     onDeleteModel = onDeleteModel
+                )
+
+                else -> GeneralAndAboutTab(
+                    uiState = uiState,
+                    onSelectThemeMode = onSelectThemeMode,
+                    onSelectFontScale = onSelectFontScale,
+                    onToggleHaptic = onToggleHaptic,
+                    onToggleKeepScreenOn = onToggleKeepScreenOn,
+                    onToggleSaveHistory = onToggleSaveHistory,
+                    onResetSettings = onResetSettings
                 )
             }
         }
@@ -194,35 +228,13 @@ private fun ModeAndSettingsTab(
             color = BasCevirColors.TextPrimary
         )
 
-        // Otomatik Seslendirme
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(BasCevirColors.SurfaceElevated)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Otomatik Seslendirme",
-                    color = BasCevirColors.TextPrimary,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = "Çeviri tamamlanınca hedef dilde hemen oku",
-                    color = BasCevirColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-            }
-            Switch(
-                checked = uiState.autoSpeak,
-                onCheckedChange = onToggleAutoSpeak,
-                colors = SwitchDefaults.colors(checkedTrackColor = BasCevirColors.LeftSpeakerAccent)
-            )
-        }
+        SettingSwitchRow(
+            title = "Otomatik Seslendirme",
+            subtitle = "Çeviri tamamlanınca hedef dilde hemen oku",
+            checked = uiState.autoSpeak,
+            onCheckedChange = onToggleAutoSpeak,
+            checkedTrackColor = BasCevirColors.LeftSpeakerAccent
+        )
 
         // Ses Cinsiyeti (Varsayilan / Kadin / Erkek)
         Column(
@@ -246,10 +258,7 @@ private fun ModeAndSettingsTab(
                 OutlinedButton(
                     onClick = onPreviewVoice,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 10.dp,
-                        vertical = 4.dp
-                    )
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
@@ -440,13 +449,371 @@ private fun ModeAndSettingsTab(
                 onClick = { onSaveApiKey(apiKeyInput) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BasCevirColors.RightSpeakerAccent,
-                    contentColor = Color(0xFF0B1520)
+                    contentColor = BasCevirColors.OnAccent
                 ),
                 modifier = Modifier.align(Alignment.End)
             ) {
                 Text("Kaydet", fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+@Composable
+private fun GeneralAndAboutTab(
+    uiState: TranslatorUiState,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectFontScale: (FontScaleOption) -> Unit,
+    onToggleHaptic: (Boolean) -> Unit,
+    onToggleKeepScreenOn: (Boolean) -> Unit,
+    onToggleSaveHistory: (Boolean) -> Unit,
+    onResetSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Görünüm & Genel Ayarlar",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = BasCevirColors.TextPrimary
+        )
+
+        // Tema secimi (Sistem / Koyu / Acik)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = "Uygulama Teması",
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val themeOptions = listOf(
+                    AppThemeMode.SYSTEM to "Sistem",
+                    AppThemeMode.DARK to "Koyu",
+                    AppThemeMode.LIGHT to "Açık"
+                )
+                themeOptions.forEach { (mode, label) ->
+                    val selected = uiState.themeMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectThemeMode(mode) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BasCevirColors.RightSpeakerAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = BasCevirColors.RightSpeakerAccent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Yazi Boyutu secimi (Kucuk / Normal / Buyuk)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = "Çeviri Yazı Boyutu",
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FontScaleOption.entries.forEach { option ->
+                    val selected = uiState.fontScale == option
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectFontScale(option) },
+                        label = {
+                            Text(
+                                text = option.label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = BasCevirColors.LeftSpeakerAccent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        SettingSwitchRow(
+            title = "Titreşim (Dokunsal Geri Bildirim)",
+            subtitle = "Mikrofona basarken ve bırakırken hafif titreşim ver",
+            checked = uiState.hapticEnabled,
+            onCheckedChange = onToggleHaptic,
+            checkedTrackColor = BasCevirColors.RightSpeakerAccent
+        )
+
+        SettingSwitchRow(
+            title = "Konuşurken Ekranı Açık Tut",
+            subtitle = "Dinleme ve seslendirme sırasında ekranın kararmasını önler",
+            checked = uiState.keepScreenOnEnabled,
+            onCheckedChange = onToggleKeepScreenOn,
+            checkedTrackColor = BasCevirColors.RightSpeakerAccent
+        )
+
+        SettingSwitchRow(
+            title = "Sohbet Geçmişini Kaydet",
+            subtitle = "Uygulama kapansa bile son 200 çeviri cihazda saklanır",
+            checked = uiState.saveHistoryEnabled,
+            onCheckedChange = onToggleSaveHistory,
+            checkedTrackColor = BasCevirColors.OnlineGreen
+        )
+
+        OutlinedButton(
+            onClick = { showResetConfirm = true },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.RestartAlt,
+                contentDescription = null,
+                tint = BasCevirColors.TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Ayarları Varsayılana Sıfırla",
+                color = BasCevirColors.TextSecondary,
+                fontSize = 13.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        HorizontalDivider(color = BasCevirColors.Border)
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Hakkinda (About) Bolumu
+        Text(
+            text = "Hakkında",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = BasCevirColors.TextPrimary
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .border(1.dp, BasCevirColors.Border, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasCevirLogoMark(size = 52.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "BasÇevir",
+                        color = BasCevirColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    Text(
+                        text = "Sürüm v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        color = BasCevirColors.RightSpeakerAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Text(
+                text = "İki farklı dil konuşan kişinin tek telefon üzerinden anlık, çift yönlü, Online AI ve Offline ML Kit destekli sesli iletişim kurması için geliştirilmiş açık kaynak çeviri uygulaması.",
+                color = BasCevirColors.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+
+            HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
+
+            AboutInfoRow(label = "Geliştirici", value = "eekilinc")
+            AboutInfoRow(label = "Çeviri Motorları", value = "Google ML Kit (Offline) · Gemini AI")
+            AboutInfoRow(label = "Teknoloji", value = "Kotlin · Jetpack Compose · Material 3")
+
+            HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
+
+            Text(
+                text = "Hızlı İpuçları",
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
+            )
+            Text(
+                text = "• Kısa dokunuşla mikrofonu aç/kapat, basılı tutunca bırakana kadar konuş.\n" +
+                    "• Çeviri metnine veya tam ekran ikonuna dokunarak karşı tarafa dev puntoyla göster.\n" +
+                    "• Üst soldaki döndürme ikonuyla masada Yüz Yüze (180°) modu açabilirsin.",
+                color = BasCevirColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/eekilinc/BasCevir")
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "GitHub · github.com/eekilinc/BasCevir",
+                    color = BasCevirColors.RightSpeakerAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = BasCevirColors.RightSpeakerAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = BasCevirColors.Surface,
+            title = {
+                Text(
+                    text = "Ayarları Sıfırla?",
+                    color = BasCevirColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Tema, ses hızı, ses seçimi ve genel tercihler varsayılan değerlere döner (kayıtlı API anahtarınız korunur).",
+                    color = BasCevirColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onResetSettings()
+                        showResetConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BasCevirColors.LeftSpeakerAccent,
+                        contentColor = BasCevirColors.OnAccent
+                    )
+                ) {
+                    Text("Sıfırla", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("İptal", color = BasCevirColors.TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AboutInfoRow(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = BasCevirColors.TextSecondary,
+            fontSize = 12.sp
+        )
+        Text(
+            text = value,
+            color = BasCevirColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    checkedTrackColor: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(BasCevirColors.SurfaceElevated)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp
+            )
+            Text(
+                text = subtitle,
+                color = BasCevirColors.TextSecondary,
+                fontSize = 12.sp
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = checkedTrackColor)
+        )
     }
 }
 
@@ -520,38 +887,17 @@ private fun OfflinePacksTab(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(BasCevirColors.SurfaceElevated)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Yalnızca Wi-Fi ile indir",
-                    color = BasCevirColors.TextPrimary,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = if (uiState.wifiOnlyDownload) {
-                        "Her paket ~30 MB · Mobil veriyle indirmek için kapatın"
-                    } else {
-                        "Mobil veri ve Wi-Fi üzerinden indirilebilir (~30 MB)"
-                    },
-                    color = BasCevirColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-            }
-            Switch(
-                checked = uiState.wifiOnlyDownload,
-                onCheckedChange = onToggleWifiOnly,
-                colors = SwitchDefaults.colors(checkedTrackColor = BasCevirColors.OnlineGreen)
-            )
-        }
+        SettingSwitchRow(
+            title = "Yalnızca Wi-Fi ile indir",
+            subtitle = if (uiState.wifiOnlyDownload) {
+                "Her paket ~30 MB · Mobil veriyle indirmek için kapatın"
+            } else {
+                "Mobil veri ve Wi-Fi üzerinden indirilebilir (~30 MB)"
+            },
+            checked = uiState.wifiOnlyDownload,
+            onCheckedChange = onToggleWifiOnly,
+            checkedTrackColor = BasCevirColors.OnlineGreen
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 

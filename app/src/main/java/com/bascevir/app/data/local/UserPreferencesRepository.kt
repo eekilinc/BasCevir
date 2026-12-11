@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.feature.translator.domain.AppThemeMode
+import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.VoiceGender
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,11 @@ data class UserPreferences(
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
     val voiceGender: VoiceGender = VoiceGender.DEFAULT,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val fontScale: FontScaleOption = FontScaleOption.NORMAL,
+    val hapticEnabled: Boolean = true,
+    val keepScreenOnEnabled: Boolean = true,
+    val saveHistoryEnabled: Boolean = true,
     val geminiApiKey: String = "",
     val wifiOnlyDownload: Boolean = true
 )
@@ -38,8 +45,14 @@ interface UserPreferencesStore {
     suspend fun setAutoSpeak(enabled: Boolean)
     suspend fun setSpeechRate(rate: Float)
     suspend fun setVoiceGender(gender: VoiceGender)
+    suspend fun setThemeMode(mode: AppThemeMode)
+    suspend fun setFontScale(scale: FontScaleOption)
+    suspend fun setHapticEnabled(enabled: Boolean)
+    suspend fun setKeepScreenOnEnabled(enabled: Boolean)
+    suspend fun setSaveHistoryEnabled(enabled: Boolean)
     suspend fun setGeminiApiKey(apiKey: String)
     suspend fun setWifiOnlyDownload(wifiOnly: Boolean)
+    suspend fun resetToDefaults()
 }
 
 class UserPreferencesRepository(
@@ -53,6 +66,11 @@ class UserPreferencesRepository(
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val FONT_SCALE = stringPreferencesKey("font_scale")
+        val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val SAVE_HISTORY = booleanPreferencesKey("save_history")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
     }
@@ -67,6 +85,14 @@ class UserPreferencesRepository(
             val parsedGender = runCatching { VoiceGender.valueOf(genderName) }
                 .getOrDefault(VoiceGender.DEFAULT)
 
+            val themeName = prefs[Keys.THEME_MODE] ?: AppThemeMode.DARK.name
+            val parsedTheme = runCatching { AppThemeMode.valueOf(themeName) }
+                .getOrDefault(AppThemeMode.DARK)
+
+            val fontName = prefs[Keys.FONT_SCALE] ?: FontScaleOption.NORMAL.name
+            val parsedFont = runCatching { FontScaleOption.valueOf(fontName) }
+                .getOrDefault(FontScaleOption.NORMAL)
+
             UserPreferences(
                 leftLanguageId = prefs[Keys.LEFT_LANGUAGE_ID] ?: SupportedLanguages.Turkish.id,
                 rightLanguageId = prefs[Keys.RIGHT_LANGUAGE_ID] ?: SupportedLanguages.EnglishUS.id,
@@ -74,6 +100,11 @@ class UserPreferencesRepository(
                 autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
                 speechRate = (prefs[Keys.SPEECH_RATE] ?: 1.0f).coerceIn(0.50f, 1.50f),
                 voiceGender = parsedGender,
+                themeMode = parsedTheme,
+                fontScale = parsedFont,
+                hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
+                keepScreenOnEnabled = prefs[Keys.KEEP_SCREEN_ON] ?: true,
+                saveHistoryEnabled = prefs[Keys.SAVE_HISTORY] ?: true,
                 geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
                 wifiOnlyDownload = prefs[Keys.WIFI_ONLY_DOWNLOAD] ?: true
             )
@@ -110,11 +141,42 @@ class UserPreferencesRepository(
         context.userPreferencesDataStore.edit { it[Keys.VOICE_GENDER] = gender.name }
     }
 
+    override suspend fun setThemeMode(mode: AppThemeMode) {
+        context.userPreferencesDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    override suspend fun setFontScale(scale: FontScaleOption) {
+        context.userPreferencesDataStore.edit { it[Keys.FONT_SCALE] = scale.name }
+    }
+
+    override suspend fun setHapticEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { it[Keys.HAPTIC_ENABLED] = enabled }
+    }
+
+    override suspend fun setKeepScreenOnEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    override suspend fun setSaveHistoryEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { it[Keys.SAVE_HISTORY] = enabled }
+    }
+
     override suspend fun setGeminiApiKey(apiKey: String) {
         context.userPreferencesDataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
     }
 
     override suspend fun setWifiOnlyDownload(wifiOnly: Boolean) {
         context.userPreferencesDataStore.edit { it[Keys.WIFI_ONLY_DOWNLOAD] = wifiOnly }
+    }
+
+    override suspend fun resetToDefaults() {
+        context.userPreferencesDataStore.edit { prefs ->
+            // Kullanicinin girdigi Gemini API anahtarini koruyup diger ayarlari sifirla
+            val savedKey = prefs[Keys.GEMINI_API_KEY]
+            prefs.clear()
+            if (!savedKey.isNullOrBlank()) {
+                prefs[Keys.GEMINI_API_KEY] = savedKey
+            }
+        }
     }
 }

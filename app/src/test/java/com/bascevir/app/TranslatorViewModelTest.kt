@@ -4,14 +4,18 @@ import com.bascevir.app.core.audio.SpeechRecognitionController
 import com.bascevir.app.core.audio.TtsController
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.data.local.ConversationHistoryStore
 import com.bascevir.app.data.local.UserPreferences
 import com.bascevir.app.data.local.UserPreferencesStore
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.OfflineModelManager
+import com.bascevir.app.feature.translator.domain.AppThemeMode
+import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
 import com.bascevir.app.feature.translator.domain.TranslationEngine
+import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
@@ -132,12 +136,51 @@ class TranslatorViewModelTest {
             state.value = state.value.copy(voiceGender = gender)
         }
 
+        override suspend fun setThemeMode(mode: AppThemeMode) {
+            state.value = state.value.copy(themeMode = mode)
+        }
+
+        override suspend fun setFontScale(scale: FontScaleOption) {
+            state.value = state.value.copy(fontScale = scale)
+        }
+
+        override suspend fun setHapticEnabled(enabled: Boolean) {
+            state.value = state.value.copy(hapticEnabled = enabled)
+        }
+
+        override suspend fun setKeepScreenOnEnabled(enabled: Boolean) {
+            state.value = state.value.copy(keepScreenOnEnabled = enabled)
+        }
+
+        override suspend fun setSaveHistoryEnabled(enabled: Boolean) {
+            state.value = state.value.copy(saveHistoryEnabled = enabled)
+        }
+
         override suspend fun setGeminiApiKey(apiKey: String) {
             state.value = state.value.copy(geminiApiKey = apiKey)
         }
 
         override suspend fun setWifiOnlyDownload(wifiOnly: Boolean) {
             state.value = state.value.copy(wifiOnlyDownload = wifiOnly)
+        }
+
+        override suspend fun resetToDefaults() {
+            val savedKey = state.value.geminiApiKey
+            state.value = UserPreferences(geminiApiKey = savedKey)
+        }
+    }
+
+    private class InMemoryHistoryStore(
+        initial: List<TranslationMessage> = emptyList()
+    ) : ConversationHistoryStore {
+        var stored: List<TranslationMessage> = initial
+        override suspend fun loadMessages(): List<TranslationMessage> = stored
+        override suspend fun saveMessages(messages: List<TranslationMessage>) {
+            stored = messages
+        }
+
+        override suspend fun clearMessages() {
+            stored = emptyList()
         }
     }
 
@@ -174,7 +217,9 @@ class TranslatorViewModelTest {
 
     private fun createViewModel(
         speech: FakeSpeechController = FakeSpeechController(),
-        tts: FakeTtsController = FakeTtsController()
+        tts: FakeTtsController = FakeTtsController(),
+        prefs: InMemoryPreferencesStore = InMemoryPreferencesStore(),
+        history: InMemoryHistoryStore = InMemoryHistoryStore()
     ): TranslatorViewModel {
         val coordinator = HybridTranslationCoordinator(
             onlineEngine = echoEngine,
@@ -187,7 +232,8 @@ class TranslatorViewModelTest {
             ttsController = tts,
             coordinator = coordinator,
             offlineModelManager = FakeOfflineManager(),
-            preferencesStore = InMemoryPreferencesStore(),
+            preferencesStore = prefs,
+            historyStore = history,
             isOnlineFlow = MutableStateFlow(true),
             buildConfigApiKey = ""
         )
@@ -209,10 +255,11 @@ class TranslatorViewModelTest {
     }
 
     @Test
-    fun micPressTransitionsToListeningAndAutoSpeaksTranslatedMessage() = runTest {
+    fun micPressTransitionsToListeningAutoSpeaksAndPersistsHistory() = runTest {
         val speech = FakeSpeechController()
         val tts = FakeTtsController()
-        val vm = createViewModel(speech, tts)
+        val history = InMemoryHistoryStore()
+        val vm = createViewModel(speech = speech, tts = tts, history = history)
         advanceUntilIdle()
 
         vm.onMicPressStart(SpeakerSide.LEFT)
@@ -229,6 +276,7 @@ class TranslatorViewModelTest {
         advanceUntilIdle()
 
         assertEquals(1, vm.uiState.value.messages.size)
+        assertEquals(1, history.stored.size)
         assertEquals("TR(Merhaba)", vm.uiState.value.messages.first().translatedText)
         assertEquals(listOf("TR(Merhaba)"), tts.spokenTexts)
         assertTrue(vm.uiState.value.phase is SessionPhase.Speaking)
@@ -242,21 +290,33 @@ class TranslatorViewModelTest {
     }
 
     @Test
-    fun slowSpeechRateAndVoiceGenderApplyToPreviewAndPersistence() = runTest {
+    fun slowSpeechRateVoiceGenderThemeAndResetWorkProperly() = runTest {
         val tts = FakeTtsController()
         val vm = createViewModel(tts = tts)
         advanceUntilIdle()
 
+        vm.setGeminiApiKey("AIzaTestKey")
         vm.setSpeechRate(0.55f)
         vm.setVoiceGender(VoiceGender.MALE)
+        vm.setThemeMode(AppThemeMode.LIGHT)
+        vm.setFontScale(FontScaleOption.LARGE)
         advanceUntilIdle()
 
         assertEquals(0.55f, vm.uiState.value.speechRate, 0.001f)
         assertEquals(VoiceGender.MALE, vm.uiState.value.voiceGender)
+        assertEquals(AppThemeMode.LIGHT, vm.uiState.value.themeMode)
+        assertEquals(FontScaleOption.LARGE, vm.uiState.value.fontScale)
 
         vm.previewVoice()
         assertEquals(0.55f, tts.lastSpeechRate ?: 0f, 0.001f)
         assertEquals(VoiceGender.MALE, tts.lastVoiceGender)
         assertEquals(1, tts.spokenTexts.size)
+
+        vm.resetSettingsToDefaults()
+        advanceUntilIdle()
+
+        assertEquals(AppThemeMode.DARK, vm.uiState.value.themeMode)
+        assertEquals(1.0f, vm.uiState.value.speechRate, 0.001f)
+        assertEquals("AIzaTestKey", vm.uiState.value.geminiApiKey)
     }
 }

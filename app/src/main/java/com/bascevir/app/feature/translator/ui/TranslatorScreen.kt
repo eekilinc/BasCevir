@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,11 +22,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,12 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bascevir.app.core.model.SupportedLanguage
@@ -59,6 +69,7 @@ import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.feature.languagepacks.ui.ModeAndPacksSheet
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
+import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.ui.components.ConversationFeed
 import com.bascevir.app.feature.translator.ui.components.DualMicDock
 import com.bascevir.app.feature.translator.ui.components.LanguagePickerSheet
@@ -73,10 +84,12 @@ fun TranslatorScreen(
     val context = LocalContext.current
     val currentView = LocalView.current
 
-    // Dinleme veya seslendirme sirasinda ekran kararmasin
-    val keepScreenOn = uiState.phase is SessionPhase.Listening ||
-        uiState.phase is SessionPhase.Translating ||
-        uiState.phase is SessionPhase.Speaking
+    // Ayar aciksa dinleme veya seslendirme sirasinda ekran kararmasin
+    val keepScreenOn = uiState.keepScreenOnEnabled && (
+        uiState.phase is SessionPhase.Listening ||
+            uiState.phase is SessionPhase.Translating ||
+            uiState.phase is SessionPhase.Speaking
+        )
     DisposableEffect(currentView, keepScreenOn) {
         currentView.keepScreenOn = keepScreenOn
         onDispose {
@@ -88,6 +101,8 @@ fun TranslatorScreen(
     var showModeSheet by remember { mutableStateOf(false) }
     var modeSheetInitialTab by remember { mutableIntStateOf(0) }
     var showKeyboardDialog by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var fullscreenMessage by remember { mutableStateOf<TranslationMessage?>(null) }
     var pendingMicSideAfterPermission by remember { mutableStateOf<SpeakerSide?>(null) }
 
     var hasMicPermission by remember {
@@ -133,11 +148,16 @@ fun TranslatorScreen(
             hasOnlineApiKey = uiState.hasEffectiveOnlineKey,
             hasMessages = uiState.messages.isNotEmpty(),
             faceToFaceMode = uiState.faceToFaceMode,
-            onClearMessages = viewModel::clearMessages,
+            onRequestClearMessages = { showClearConfirmDialog = true },
             onToggleFaceToFace = viewModel::toggleFaceToFaceMode,
             onOpenModeAndPacks = {
                 viewModel.refreshDownloadedModels()
                 modeSheetInitialTab = 0
+                showModeSheet = true
+            },
+            onOpenGeneralSettings = {
+                viewModel.refreshDownloadedModels()
+                modeSheetInitialTab = 2
                 showModeSheet = true
             }
         )
@@ -183,12 +203,22 @@ fun TranslatorScreen(
             leftLanguage = uiState.leftLanguage,
             rightLanguage = uiState.rightLanguage,
             faceToFaceMode = uiState.faceToFaceMode,
+            fontScale = uiState.fontScale,
             onReplayMessage = viewModel::speakMessage,
+            onOpenFullscreen = { fullscreenMessage = it },
             onCopyText = { text ->
                 val clipboard =
                     context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("BasÇevir", text))
                 Toast.makeText(context, "Çeviri kopyalandı", Toast.LENGTH_SHORT).show()
+            },
+            onShareMessage = { msg ->
+                val shareText = "${msg.originalText}\n→ ${msg.translatedText}"
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Çeviriyi Paylaş"))
             },
             onDeleteMessage = viewModel::deleteMessage,
             onCancelListening = viewModel::cancelListening,
@@ -213,6 +243,7 @@ fun TranslatorScreen(
             rightLanguage = uiState.rightLanguage,
             phase = uiState.phase,
             hasMicPermission = hasMicPermission,
+            hapticEnabled = uiState.hapticEnabled,
             onRequestMicPermission = ::requestMicPermission,
             onMicPressStart = viewModel::onMicPressStart,
             onMicEnterPushToTalk = viewModel::markPushToTalkActive,
@@ -247,6 +278,15 @@ fun TranslatorScreen(
             onToggleWifiOnly = viewModel::setWifiOnlyDownload,
             onDownloadModel = { code -> viewModel.downloadOfflineModels(listOf(code)) },
             onDeleteModel = viewModel::deleteOfflineModel,
+            onSelectThemeMode = viewModel::setThemeMode,
+            onSelectFontScale = viewModel::setFontScale,
+            onToggleHaptic = viewModel::setHapticEnabled,
+            onToggleKeepScreenOn = viewModel::setKeepScreenOnEnabled,
+            onToggleSaveHistory = viewModel::setSaveHistoryEnabled,
+            onResetSettings = {
+                viewModel.resetSettingsToDefaults()
+                Toast.makeText(context, "Ayarlar varsayılana sıfırlandı", Toast.LENGTH_SHORT).show()
+            },
             onDismiss = { showModeSheet = false }
         )
     }
@@ -261,6 +301,148 @@ fun TranslatorScreen(
             },
             onDismiss = { showKeyboardDialog = false }
         )
+    }
+
+    if (showClearConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            containerColor = BasCevirColors.Surface,
+            title = {
+                Text(
+                    text = "Sohbeti Temizle?",
+                    color = BasCevirColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Ekrandaki ve kayıtlı tüm çeviri geçmişi silinecek.",
+                    color = BasCevirColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearMessages()
+                        showClearConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BasCevirColors.ErrorRed,
+                        contentColor = BasCevirColors.OnAccent
+                    )
+                ) {
+                    Text("Temizle", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmDialog = false }) {
+                    Text("İptal", color = BasCevirColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    fullscreenMessage?.let { msg ->
+        val isSpeaking = uiState.phase is SessionPhase.Speaking &&
+            (uiState.phase as SessionPhase.Speaking).messageId == msg.id
+        FullscreenTranslationDialog(
+            message = msg,
+            isSpeaking = isSpeaking,
+            onReplay = { viewModel.speakMessage(msg) },
+            onDismiss = { fullscreenMessage = null }
+        )
+    }
+}
+
+@Composable
+private fun FullscreenTranslationDialog(
+    message: TranslationMessage,
+    isSpeaking: Boolean,
+    onReplay: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = if (message.side == SpeakerSide.LEFT) {
+        BasCevirColors.LeftSpeakerAccent
+    } else {
+        BasCevirColors.RightSpeakerAccent
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BasCevirColors.Background)
+                .safeDrawingPadding()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${message.sourceLanguage.displayName} → ${message.targetLanguage.displayName}",
+                    color = accent,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Kapat",
+                        tint = BasCevirColors.TextPrimary
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = message.translatedText,
+                    color = BasCevirColors.TextPrimary,
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 46.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = message.originalText,
+                    color = BasCevirColors.TextSecondary,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(if (isSpeaking) accent else accent.copy(alpha = 0.18f))
+                    .border(2.dp, accent, CircleShape)
+                    .clickable(onClick = onReplay),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = "Seslendir",
+                    tint = if (isSpeaking) BasCevirColors.OnAccent else accent,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
     }
 }
 
@@ -303,7 +485,7 @@ private fun ErrorBanner(
                 onClick = onDownloadMissingModels,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BasCevirColors.OfflineOrange,
-                    contentColor = Color(0xFF0D0F14)
+                    contentColor = BasCevirColors.OnAccent
                 )
             ) {
                 Icon(imageVector = Icons.Rounded.Download, contentDescription = null)
@@ -379,7 +561,7 @@ private fun KeyboardTranslateDialog(
                 enabled = text.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BasCevirColors.RightSpeakerAccent,
-                    contentColor = Color(0xFF0B1520)
+                    contentColor = BasCevirColors.OnAccent
                 )
             ) {
                 Text("Çevir", fontWeight = FontWeight.Bold)

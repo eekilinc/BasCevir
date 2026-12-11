@@ -1,6 +1,6 @@
 # BasÇevir — Proje Geliştirme Planı (`plan.md`)
 
-> **Durum:** Faz 1, Faz 2 ve Faz 3 Tamamlandı · Sıradaki Adım: Gerçek Cihaz/Emülatör Testi & Faz 4 (Room Sohbet Geçmişi)
+> **Durum:** Faz 1–4 Tamamlandı (v0.2.0) · Sıradaki Adım: Sabit Release Keystore & Faz 5 Cihaz İyileştirmeleri
 > **Platform & Teknoloji:** Native Android (**Kotlin + Jetpack Compose + Material 3**)
 > **Çalışma Modu:** Hibrit (**Online AI Çeviri + Offline ML Kit Çeviri**), Akıllı Hibrit Mikrofon (**Basılı Tut + Bas-Başlat/Durdur**)
 
@@ -100,11 +100,11 @@ stateDiagram-v2
 ---
 
 ### Faz 4: Kalıcılık ve Gelişmiş Kullanıcı Deneyimi
-- [x] **4.1** `DataStore Preferences` ile kullanıcı tercihlerinin kaydedilmesi (Sol/Sağ dil, Online/Offline modu, otomatik seslendirme, konuşma hızı, API anahtarı)
-- [ ] **4.2** `Room` veritabanı ile sohbet geçmişinin kaydedilmesi, geçmiş oturumları görüntüleme ve temizleme
+- [x] **4.1** `DataStore Preferences` ile kullanıcı tercihlerinin kaydedilmesi (Sol/Sağ dil, Online/Offline modu, otomatik seslendirme, konuşma hızı `0.50x–1.50x`, Kadın/Erkek ses, Açık/Koyu/Sistem tema, yazı boyutu, titreşim, ekranı açık tut, API anahtarı)
+- [x] **4.2** Kalıcı yerel sohbet geçmişi (`ConversationHistoryRepository`, son 200 mesaj), onaylı temizleme ve paylaşma (`Share`)
 - [x] **4.3** **Klavye ile Metin Çevirisi:** Gürültülü ortamlarda konuşmak yerine yazıp çevirtme ve seslendirme
 - [x] **4.4** **Yüz Yüze Mod (Split / Flip 180°):** Telefon iki kişi arasına masaya konduğunda karşı tarafın metnini 180° döndürerek okunabilir kılma
-- [ ] **4.5** Çeviri metnini tam ekran büyük puntoyla gösterme (karşı tarafa ekranı uzatıp okutmak için)
+- [x] **4.5** Çeviri metnini tam ekran büyük puntoyla gösterme (karşı tarafa ekranı uzatıp okutmak + seslendirmek için) ve **Genel Ayarlar & Hakkında** ekranı
 
 ---
 

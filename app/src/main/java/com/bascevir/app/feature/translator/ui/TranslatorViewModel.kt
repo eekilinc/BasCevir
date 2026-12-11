@@ -7,10 +7,13 @@ import com.bascevir.app.core.audio.SpeechRecognitionController
 import com.bascevir.app.core.audio.TtsController
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.data.local.ConversationHistoryStore
 import com.bascevir.app.data.local.UserPreferencesStore
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.MissingOfflineModelException
 import com.bascevir.app.feature.translator.data.OfflineModelManager
+import com.bascevir.app.feature.translator.domain.AppThemeMode
+import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
@@ -31,6 +34,7 @@ class TranslatorViewModel(
     private val coordinator: HybridTranslationCoordinator,
     private val offlineModelManager: OfflineModelManager,
     private val preferencesStore: UserPreferencesStore,
+    private val historyStore: ConversationHistoryStore,
     private val isOnlineFlow: StateFlow<Boolean>,
     private val buildConfigApiKey: String
 ) : ViewModel() {
@@ -46,6 +50,7 @@ class TranslatorViewModel(
     init {
         observeOnlineStatus()
         observePreferences()
+        loadInitialHistory()
         refreshDownloadedModels()
         speechController.warmUp()
     }
@@ -74,11 +79,33 @@ class TranslatorViewModel(
                         autoSpeak = prefs.autoSpeak,
                         speechRate = prefs.speechRate,
                         voiceGender = prefs.voiceGender,
+                        themeMode = prefs.themeMode,
+                        fontScale = prefs.fontScale,
+                        hapticEnabled = prefs.hapticEnabled,
+                        keepScreenOnEnabled = prefs.keepScreenOnEnabled,
+                        saveHistoryEnabled = prefs.saveHistoryEnabled,
                         geminiApiKey = prefs.geminiApiKey,
                         hasEffectiveOnlineKey = hasKey,
                         wifiOnlyDownload = prefs.wifiOnlyDownload
                     )
                 }
+            }
+        }
+    }
+
+    private fun loadInitialHistory() {
+        viewModelScope.launch {
+            val saved = historyStore.loadMessages()
+            if (saved.isNotEmpty() && _uiState.value.messages.isEmpty()) {
+                _uiState.update { it.copy(messages = saved) }
+            }
+        }
+    }
+
+    private fun persistMessagesIfEnabled(messages: List<TranslationMessage>) {
+        viewModelScope.launch {
+            if (_uiState.value.saveHistoryEnabled) {
+                historyStore.saveMessages(messages)
             }
         }
     }
@@ -137,6 +164,44 @@ class TranslatorViewModel(
     fun setVoiceGender(gender: VoiceGender) {
         _uiState.update { it.copy(voiceGender = gender) }
         viewModelScope.launch { preferencesStore.setVoiceGender(gender) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
+        viewModelScope.launch { preferencesStore.setThemeMode(mode) }
+    }
+
+    fun setFontScale(scale: FontScaleOption) {
+        _uiState.update { it.copy(fontScale = scale) }
+        viewModelScope.launch { preferencesStore.setFontScale(scale) }
+    }
+
+    fun setHapticEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(hapticEnabled = enabled) }
+        viewModelScope.launch { preferencesStore.setHapticEnabled(enabled) }
+    }
+
+    fun setKeepScreenOnEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(keepScreenOnEnabled = enabled) }
+        viewModelScope.launch { preferencesStore.setKeepScreenOnEnabled(enabled) }
+    }
+
+    fun setSaveHistoryEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(saveHistoryEnabled = enabled) }
+        viewModelScope.launch {
+            preferencesStore.setSaveHistoryEnabled(enabled)
+            if (enabled) {
+                historyStore.saveMessages(_uiState.value.messages)
+            } else {
+                historyStore.clearMessages()
+            }
+        }
+    }
+
+    fun resetSettingsToDefaults() {
+        viewModelScope.launch {
+            preferencesStore.resetToDefaults()
+        }
     }
 
     fun previewVoice() {
@@ -202,6 +267,7 @@ class TranslatorViewModel(
                 phase = if (it.phase is SessionPhase.Speaking) SessionPhase.Idle else it.phase
             )
         }
+        viewModelScope.launch { historyStore.clearMessages() }
     }
 
     fun deleteMessage(messageId: String) {
@@ -209,9 +275,10 @@ class TranslatorViewModel(
         if (currentPhase is SessionPhase.Speaking && currentPhase.messageId == messageId) {
             ttsController.stop()
         }
+        val updatedMessages = _uiState.value.messages.filterNot { it.id == messageId }
         _uiState.update { state ->
             state.copy(
-                messages = state.messages.filterNot { it.id == messageId },
+                messages = updatedMessages,
                 phase = if (state.phase is SessionPhase.Speaking && state.phase.messageId == messageId) {
                     SessionPhase.Idle
                 } else {
@@ -219,6 +286,7 @@ class TranslatorViewModel(
                 }
             )
         }
+        persistMessagesIfEnabled(updatedMessages)
     }
 
     fun dismissError() {
@@ -227,19 +295,13 @@ class TranslatorViewModel(
         }
     }
 
-    /**
-     * Akilli Hibrit Mikrofon — Parmak butona dokundugu anda cagirilir.
-     * Barge-in korumasi: Aktif TTS varsa aninda durdurur.
-     */
     fun onMicPressStart(side: SpeakerSide) {
         val state = _uiState.value
 
-        // Barge-in: TTS konusuyorsa aninda kes
         if (state.phase is SessionPhase.Speaking) {
             ttsController.stop()
         }
 
-        // Baska bir taraf dinliyorsa once onu iptal et
         if (state.phase is SessionPhase.Listening) {
             speechController.cancel()
         }
@@ -296,9 +358,6 @@ class TranslatorViewModel(
         )
     }
 
-    /**
-     * Kullanici >= 350ms basili tuttugunda Push-to-Talk moduna gecer.
-     */
     fun markPushToTalkActive(side: SpeakerSide) {
         _uiState.update { current ->
             val listening = current.phase as? SessionPhase.Listening
@@ -310,9 +369,6 @@ class TranslatorViewModel(
         }
     }
 
-    /**
-     * Push-to-Talk parmak birakildiginda veya Toggle modunda tekrar basildiginda dinlemeyi bitirir.
-     */
     fun stopListeningAndTranslate(side: SpeakerSide) {
         val listening = _uiState.value.phase as? SessionPhase.Listening ?: return
         if (listening.side != side) return
@@ -363,12 +419,14 @@ class TranslatorViewModel(
                         translationSource = translation.source,
                         timestampMillis = System.currentTimeMillis()
                     )
+                    val updatedList = _uiState.value.messages + message
                     _uiState.update { current ->
                         current.copy(
-                            messages = current.messages + message,
+                            messages = updatedList,
                             phase = SessionPhase.Idle
                         )
                     }
+                    persistMessagesIfEnabled(updatedList)
                     if (_uiState.value.autoSpeak) {
                         speakMessage(message)
                     }
@@ -392,14 +450,12 @@ class TranslatorViewModel(
 
     fun speakMessage(message: TranslationMessage) {
         val currentPhase = _uiState.value.phase
-        // Ayni kart zaten okunuyorsa durdur (toggle replay)
         if (currentPhase is SessionPhase.Speaking && currentPhase.messageId == message.id) {
             ttsController.stop()
             _uiState.update { it.copy(phase = SessionPhase.Idle) }
             return
         }
 
-        // Barge-in: Dinleme aktifse iptal et
         if (currentPhase is SessionPhase.Listening) {
             speechController.cancel()
         }
@@ -487,6 +543,7 @@ class TranslatorViewModel(
         private val coordinator: HybridTranslationCoordinator,
         private val offlineModelManager: OfflineModelManager,
         private val preferencesStore: UserPreferencesStore,
+        private val historyStore: ConversationHistoryStore,
         private val isOnlineFlow: StateFlow<Boolean>,
         private val buildConfigApiKey: String
     ) : ViewModelProvider.Factory {
@@ -498,6 +555,7 @@ class TranslatorViewModel(
                 coordinator = coordinator,
                 offlineModelManager = offlineModelManager,
                 preferencesStore = preferencesStore,
+                historyStore = historyStore,
                 isOnlineFlow = isOnlineFlow,
                 buildConfigApiKey = buildConfigApiKey
             ) as T
