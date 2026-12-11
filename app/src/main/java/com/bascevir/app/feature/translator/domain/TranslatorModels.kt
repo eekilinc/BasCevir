@@ -2,6 +2,7 @@ package com.bascevir.app.feature.translator.domain
 
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.core.update.UpdateCheckState
 
 enum class SpeakerSide {
     LEFT,
@@ -94,7 +95,9 @@ data class TranslatorUiState(
     val downloadedMlKitCodes: Set<String> = emptySet(),
     val downloadingMlKitCodes: Set<String> = emptySet(),
     val messages: List<TranslationMessage> = emptyList(),
-    val phase: SessionPhase = SessionPhase.Idle
+    val phase: SessionPhase = SessionPhase.Idle,
+    val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val updateBannerDismissed: Boolean = false
 )
 
 data class TranslationResult(

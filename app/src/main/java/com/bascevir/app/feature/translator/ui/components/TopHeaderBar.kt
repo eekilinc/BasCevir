@@ -41,6 +41,7 @@ fun TopHeaderBar(
     hasOnlineApiKey: Boolean,
     hasMessages: Boolean,
     faceToFaceMode: Boolean,
+    hasUpdateAvailable: Boolean,
     onRequestClearMessages: () -> Unit,
     onToggleFaceToFace: () -> Unit,
     onOpenModeAndPacks: () -> Unit,
@@ -166,12 +167,24 @@ fun TopHeaderBar(
                     .clickable(onClick = onOpenGeneralSettings)
                     .padding(horizontal = 9.dp, vertical = 7.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Genel Ayarlar ve Hakkında",
-                    tint = BasCevirColors.TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Genel Ayarlar ve Hakkında",
+                        tint = BasCevirColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    if (hasUpdateAvailable) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(BasCevirColors.LeftSpeakerAccent)
+                                .border(1.5.dp, BasCevirColors.Surface, CircleShape)
+                        )
+                    }
+                }
             }
         }
     }

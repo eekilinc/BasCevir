@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +42,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -66,6 +69,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.theme.BasCevirColors
+import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.feature.languagepacks.ui.ModeAndPacksSheet
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
@@ -102,6 +106,7 @@ fun TranslatorScreen(
     var modeSheetInitialTab by remember { mutableIntStateOf(0) }
     var showKeyboardDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var fullscreenMessage by remember { mutableStateOf<TranslationMessage?>(null) }
     var pendingMicSideAfterPermission by remember { mutableStateOf<SpeakerSide?>(null) }
 
@@ -142,12 +147,17 @@ fun TranslatorScreen(
             .background(BasCevirColors.Background)
             .safeDrawingPadding()
     ) {
+        val hasUpdateAvailable = uiState.updateState is UpdateCheckState.Available ||
+            uiState.updateState is UpdateCheckState.Downloading ||
+            uiState.updateState is UpdateCheckState.ReadyToInstall
+
         TopHeaderBar(
             translationMode = uiState.translationMode,
             isOnline = uiState.isOnline,
             hasOnlineApiKey = uiState.hasEffectiveOnlineKey,
             hasMessages = uiState.messages.isNotEmpty(),
             faceToFaceMode = uiState.faceToFaceMode,
+            hasUpdateAvailable = hasUpdateAvailable,
             onRequestClearMessages = { showClearConfirmDialog = true },
             onToggleFaceToFace = viewModel::toggleFaceToFaceMode,
             onOpenModeAndPacks = {
@@ -170,6 +180,67 @@ fun TranslatorScreen(
             onRightClick = { pickerSide = SpeakerSide.RIGHT },
             onSwapClick = viewModel::swapLanguages
         )
+
+        if (!uiState.updateBannerDismissed) {
+            val availableRelease = when (val st = uiState.updateState) {
+                is UpdateCheckState.Available -> st.release
+                is UpdateCheckState.Downloading -> st.release
+                is UpdateCheckState.ReadyToInstall -> st.release
+                else -> null
+            }
+            if (availableRelease != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.14f))
+                        .border(
+                            1.dp,
+                            BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.45f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { showUpdateDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = BasCevirColors.LeftSpeakerAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when (val st = uiState.updateState) {
+                                is UpdateCheckState.Downloading ->
+                                    "İndiriliyor (${availableRelease.tagName}): %${(st.progress * 100).toInt()}"
+                                is UpdateCheckState.ReadyToInstall ->
+                                    "${availableRelease.tagName} indirildi · Kurmak için dokun"
+                                else ->
+                                    "Yeni sürüm hazır (${availableRelease.tagName}) · Güncelle"
+                            },
+                            color = BasCevirColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Gizle",
+                        tint = BasCevirColors.TextSecondary,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable(onClick = viewModel::dismissUpdateBanner)
+                    )
+                }
+            }
+        }
 
         if (uiState.faceToFaceMode) {
             Row(
@@ -287,7 +358,23 @@ fun TranslatorScreen(
                 viewModel.resetSettingsToDefaults()
                 Toast.makeText(context, "Ayarlar varsayılana sıfırlandı", Toast.LENGTH_SHORT).show()
             },
+            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+            onStartUpdate = {
+                showModeSheet = false
+                showUpdateDialog = true
+            },
             onDismiss = { showModeSheet = false }
+        )
+    }
+
+    if (showUpdateDialog) {
+        AppUpdateDialog(
+            updateState = uiState.updateState,
+            onDownloadOrInstall = viewModel::downloadAndInstallUpdate,
+            onOpenInBrowser = { url ->
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            },
+            onDismiss = { showUpdateDialog = false }
         )
     }
 
@@ -570,6 +657,132 @@ private fun KeyboardTranslateDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("İptal", color = BasCevirColors.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AppUpdateDialog(
+    updateState: UpdateCheckState,
+    onDownloadOrInstall: () -> Unit,
+    onOpenInBrowser: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val release = when (updateState) {
+        is UpdateCheckState.Available -> updateState.release
+        is UpdateCheckState.Downloading -> updateState.release
+        is UpdateCheckState.ReadyToInstall -> updateState.release
+        else -> null
+    } ?: return
+
+    val sizeMb = if (release.apkSizeBytes > 0L) {
+        String.format("%.1f MB", release.apkSizeBytes / (1024f * 1024f))
+    } else {
+        null
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (updateState !is UpdateCheckState.Downloading) onDismiss()
+        },
+        containerColor = BasCevirColors.Surface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = BasCevirColors.LeftSpeakerAccent
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Yeni Sürüm: ${release.tagName}",
+                    color = BasCevirColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (sizeMb != null) {
+                    Text(
+                        text = "Paket Boyutu: $sizeMb",
+                        color = BasCevirColors.RightSpeakerAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (release.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = release.releaseNotes.take(600),
+                        color = BasCevirColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+
+                if (updateState is UpdateCheckState.Downloading) {
+                    val percent = (updateState.progress * 100).toInt()
+                    Text(
+                        text = "İndiriliyor... %$percent",
+                        color = BasCevirColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    LinearProgressIndicator(
+                        progress = { updateState.progress },
+                        color = BasCevirColors.LeftSpeakerAccent,
+                        trackColor = BasCevirColors.SurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
+                }
+
+                if (updateState is UpdateCheckState.ReadyToInstall) {
+                    Text(
+                        text = "APK indirildi. İlk kez kuruyorsanız Android \"Bilinmeyen uygulamalara izin ver\" ekranını açabilir; izin verdikten sonra tekrar \"Kur\" butonuna dokunun.",
+                        color = BasCevirColors.OnlineGreen,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownloadOrInstall,
+                enabled = updateState !is UpdateCheckState.Downloading && release.apkDownloadUrl != null,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BasCevirColors.LeftSpeakerAccent,
+                    contentColor = BasCevirColors.OnAccent
+                )
+            ) {
+                Text(
+                    text = when (updateState) {
+                        is UpdateCheckState.Downloading -> "İndiriliyor..."
+                        is UpdateCheckState.ReadyToInstall -> "Kur"
+                        else -> "İndir ve Kur"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onOpenInBrowser(release.htmlUrl) }) {
+                    Text("GitHub", color = BasCevirColors.RightSpeakerAccent)
+                }
+                if (updateState !is UpdateCheckState.Downloading) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Sonra", color = BasCevirColors.TextSecondary)
+                    }
+                }
             }
         }
     )

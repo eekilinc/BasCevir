@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -74,6 +75,7 @@ import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.core.theme.BasCevirLogoMark
+import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.feature.translator.domain.AppThemeMode
 import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.TranslationMode
@@ -102,6 +104,8 @@ fun ModeAndPacksSheet(
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleSaveHistory: (Boolean) -> Unit,
     onResetSettings: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdate: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -166,7 +170,9 @@ fun ModeAndPacksSheet(
                     onToggleHaptic = onToggleHaptic,
                     onToggleKeepScreenOn = onToggleKeepScreenOn,
                     onToggleSaveHistory = onToggleSaveHistory,
-                    onResetSettings = onResetSettings
+                    onResetSettings = onResetSettings,
+                    onCheckForUpdates = onCheckForUpdates,
+                    onStartUpdate = onStartUpdate
                 )
             }
         }
@@ -467,7 +473,9 @@ private fun GeneralAndAboutTab(
     onToggleHaptic: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleSaveHistory: (Boolean) -> Unit,
-    onResetSettings: () -> Unit
+    onResetSettings: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdate: () -> Unit
 ) {
     val context = LocalContext.current
     var showResetConfirm by remember { mutableStateOf(false) }
@@ -668,6 +676,64 @@ private fun GeneralAndAboutTab(
             AboutInfoRow(label = "Geliştirici", value = "eekilinc")
             AboutInfoRow(label = "Çeviri Motorları", value = "Google ML Kit (Offline) · Gemini AI")
             AboutInfoRow(label = "Teknoloji", value = "Kotlin · Jetpack Compose · Material 3")
+
+            HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
+
+            // Uygulama Ici Guncelleme Kart Satiri
+            val updateStatusText = when (val st = uiState.updateState) {
+                is UpdateCheckState.Idle -> "GitHub Releases üzerinden kontrol et"
+                is UpdateCheckState.Checking -> "Yeni sürüm kontrol ediliyor..."
+                is UpdateCheckState.UpToDate -> "En güncel sürümü kullanıyorsunuz (v${st.currentVersion})"
+                is UpdateCheckState.Available -> "Yeni sürüm bulundu: ${st.release.tagName}"
+                is UpdateCheckState.Downloading -> "İndiriliyor: %${(st.progress * 100).toInt()}"
+                is UpdateCheckState.ReadyToInstall -> "${st.release.tagName} indirildi · Kuruluma hazır"
+                is UpdateCheckState.Error -> st.message
+            }
+            val canInstallOrUpdate = uiState.updateState is UpdateCheckState.Available ||
+                uiState.updateState is UpdateCheckState.ReadyToInstall
+
+            Button(
+                onClick = if (canInstallOrUpdate) onStartUpdate else onCheckForUpdates,
+                enabled = uiState.updateState !is UpdateCheckState.Checking &&
+                    uiState.updateState !is UpdateCheckState.Downloading,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (canInstallOrUpdate) {
+                        BasCevirColors.LeftSpeakerAccent
+                    } else {
+                        BasCevirColors.RightSpeakerAccent
+                    },
+                    contentColor = BasCevirColors.OnAccent
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when (uiState.updateState) {
+                        is UpdateCheckState.Checking -> "Kontrol Ediliyor..."
+                        is UpdateCheckState.Available -> "Güncellemeyi İndir & Kur"
+                        is UpdateCheckState.Downloading -> "İndiriliyor..."
+                        is UpdateCheckState.ReadyToInstall -> "Kurulumu Başlat"
+                        else -> "Güncellemeleri Denetle"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+            Text(
+                text = updateStatusText,
+                color = if (uiState.updateState is UpdateCheckState.Error) {
+                    BasCevirColors.ErrorRed
+                } else {
+                    BasCevirColors.TextSecondary
+                },
+                fontSize = 11.sp
+            )
 
             HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
 

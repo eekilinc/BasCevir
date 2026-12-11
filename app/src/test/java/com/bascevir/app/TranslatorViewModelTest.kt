@@ -4,6 +4,9 @@ import com.bascevir.app.core.audio.SpeechRecognitionController
 import com.bascevir.app.core.audio.TtsController
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.core.update.AppUpdateService
+import com.bascevir.app.core.update.ReleaseInfo
+import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.data.local.ConversationHistoryStore
 import com.bascevir.app.data.local.UserPreferences
 import com.bascevir.app.data.local.UserPreferencesStore
@@ -190,6 +193,46 @@ class TranslatorViewModelTest {
         override suspend fun deleteModel(mlKitCode: String) = Result.success(Unit)
     }
 
+    private class FakeUpdateService(
+        var latestRelease: Result<ReleaseInfo> = Result.success(
+            ReleaseInfo(
+                tagName = "v0.3.0",
+                versionName = "0.3.0",
+                title = "BasÇevir v0.3.0",
+                releaseNotes = "Yeni sürüm",
+                htmlUrl = "https://github.com/eekilinc/BasCevir/releases/tag/v0.3.0",
+                apkDownloadUrl = "https://example.com/app.apk",
+                apkSizeBytes = 1024L
+            )
+        ),
+        var canInstall: Boolean = true
+    ) : AppUpdateService {
+        var launchedApkPath: String? = null
+        var openedUnknownSources = false
+
+        override suspend fun fetchLatestRelease(): Result<ReleaseInfo> = latestRelease
+
+        override suspend fun downloadApk(
+            release: ReleaseInfo,
+            onProgress: (Float) -> Unit
+        ): Result<String> {
+            onProgress(0.5f)
+            onProgress(1f)
+            return Result.success("/cache/updates/BasCevir.apk")
+        }
+
+        override fun canRequestPackageInstalls(): Boolean = canInstall
+
+        override fun openUnknownSourcesSettings() {
+            openedUnknownSources = true
+        }
+
+        override fun launchApkInstaller(apkPath: String): Boolean {
+            launchedApkPath = apkPath
+            return true
+        }
+    }
+
     private val echoEngine = object : TranslationEngine {
         override suspend fun translate(
             text: String,
@@ -219,7 +262,9 @@ class TranslatorViewModelTest {
         speech: FakeSpeechController = FakeSpeechController(),
         tts: FakeTtsController = FakeTtsController(),
         prefs: InMemoryPreferencesStore = InMemoryPreferencesStore(),
-        history: InMemoryHistoryStore = InMemoryHistoryStore()
+        history: InMemoryHistoryStore = InMemoryHistoryStore(),
+        updateService: FakeUpdateService = FakeUpdateService(),
+        currentVersionName: String = "0.3.0"
     ): TranslatorViewModel {
         val coordinator = HybridTranslationCoordinator(
             onlineEngine = echoEngine,
@@ -234,8 +279,10 @@ class TranslatorViewModelTest {
             offlineModelManager = FakeOfflineManager(),
             preferencesStore = prefs,
             historyStore = history,
+            updateService = updateService,
             isOnlineFlow = MutableStateFlow(true),
-            buildConfigApiKey = ""
+            buildConfigApiKey = "",
+            currentVersionName = currentVersionName
         )
     }
 
@@ -318,5 +365,20 @@ class TranslatorViewModelTest {
         assertEquals(AppThemeMode.DARK, vm.uiState.value.themeMode)
         assertEquals(1.0f, vm.uiState.value.speechRate, 0.001f)
         assertEquals("AIzaTestKey", vm.uiState.value.geminiApiKey)
+    }
+
+    @Test
+    fun inAppUpdateDetectsNewReleaseDownloadsAndTriggersInstaller() = runTest {
+        val updater = FakeUpdateService()
+        val vm = createViewModel(updateService = updater, currentVersionName = "0.2.0")
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.updateState is UpdateCheckState.Available)
+
+        vm.downloadAndInstallUpdate()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.updateState is UpdateCheckState.ReadyToInstall)
+        assertEquals("/cache/updates/BasCevir.apk", updater.launchedApkPath)
     }
 }

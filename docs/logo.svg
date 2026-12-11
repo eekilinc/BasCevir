@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 108 108" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="14" y1="10" x2="94" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2738"/>
+      <stop offset="100%" stop-color="#0D0F14"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="26" fill="url(#bg)" stroke="#2C3445" stroke-width="2"/>
+  <circle cx="24" cy="28" r="22" fill="#F59E0B" fill-opacity="0.16"/>
+  <circle cx="84" cy="80" r="22" fill="#38BDF8" fill-opacity="0.16"/>
+
+  <!-- Left Speaker Bubble (Amber) -->
+  <path d="M24 32C24 27.58 27.58 24 32 24H54C58.42 24 62 27.58 62 32V48C62 52.42 58.42 56 54 56H35L24 65V32Z" fill="#F59E0B"/>
+  <path d="M34 37V43M41 33V47M48 36V44" stroke="#0D0F14" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Right Speaker Bubble (Sky Blue) -->
+  <path d="M46 52C46 47.58 49.58 44 54 44H76C80.42 44 84 47.58 84 52V84L73 76H54C49.58 76 46 72.42 46 68V52Z" fill="#38BDF8"/>
+  <path d="M59 56V64M66 53V67M73 57V63" stroke="#0D0F14" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Center Mic Badge -->
+  <circle cx="54" cy="54" r="14" fill="#0D0F14"/>
+  <rect x="50" y="45" width="8" height="14" rx="4" fill="#F8FAFC"/>
+  <path d="M47 54.5C47 58.5 50.1 61.5 54 61.5C57.9 61.5 61 58.5 61 54.5M54 61.5V65" stroke="#F8FAFC" stroke-width="2.3" stroke-linecap="round"/>
+</svg>

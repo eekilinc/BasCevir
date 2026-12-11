@@ -7,6 +7,9 @@ import com.bascevir.app.core.audio.SpeechRecognitionController
 import com.bascevir.app.core.audio.TtsController
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.core.update.AppUpdateService
+import com.bascevir.app.core.update.SemVerComparator
+import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.data.local.ConversationHistoryStore
 import com.bascevir.app.data.local.UserPreferencesStore
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
@@ -35,8 +38,10 @@ class TranslatorViewModel(
     private val offlineModelManager: OfflineModelManager,
     private val preferencesStore: UserPreferencesStore,
     private val historyStore: ConversationHistoryStore,
+    private val updateService: AppUpdateService,
     private val isOnlineFlow: StateFlow<Boolean>,
-    private val buildConfigApiKey: String
+    private val buildConfigApiKey: String,
+    private val currentVersionName: String
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -53,6 +58,9 @@ class TranslatorViewModel(
         loadInitialHistory()
         refreshDownloadedModels()
         speechController.warmUp()
+        if (isOnlineFlow.value) {
+            checkForUpdates(manual = false)
+        }
     }
 
     private fun observeOnlineStatus() {
@@ -531,6 +539,125 @@ class TranslatorViewModel(
         }
     }
 
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_uiState.value.updateState is UpdateCheckState.Checking ||
+            _uiState.value.updateState is UpdateCheckState.Downloading
+        ) {
+            return
+        }
+        if (!_uiState.value.isOnline) {
+            if (manual) {
+                _uiState.update {
+                    it.copy(updateState = UpdateCheckState.Error("Güncelleme kontrolü için internet bağlantısı gerekli."))
+                }
+            }
+            return
+        }
+
+        if (manual) {
+            _uiState.update { it.copy(updateState = UpdateCheckState.Checking) }
+        }
+
+        viewModelScope.launch {
+            val result = updateService.fetchLatestRelease()
+            result.fold(
+                onSuccess = { release ->
+                    val isNewer = SemVerComparator.isNewerVersion(
+                        candidate = release.versionName,
+                        current = currentVersionName
+                    )
+                    _uiState.update { current ->
+                        current.copy(
+                            updateState = if (isNewer) {
+                                UpdateCheckState.Available(release)
+                            } else if (manual) {
+                                UpdateCheckState.UpToDate(currentVersionName)
+                            } else {
+                                UpdateCheckState.Idle
+                            },
+                            updateBannerDismissed = if (isNewer) false else current.updateBannerDismissed
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    if (manual) {
+                        _uiState.update {
+                            it.copy(
+                                updateState = UpdateCheckState.Error(
+                                    err.message ?: "Güncelleme kontrol edilemedi."
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val currentState = _uiState.value.updateState
+        val release = when (currentState) {
+            is UpdateCheckState.Available -> currentState.release
+            is UpdateCheckState.ReadyToInstall -> {
+                triggerInstall(currentState.apkPath)
+                return
+            }
+
+            else -> return
+        }
+
+        _uiState.update {
+            it.copy(updateState = UpdateCheckState.Downloading(release, progress = 0f))
+        }
+
+        viewModelScope.launch {
+            val downloadResult = updateService.downloadApk(release) { progress ->
+                _uiState.update { state ->
+                    if (state.updateState is UpdateCheckState.Downloading) {
+                        state.copy(updateState = UpdateCheckState.Downloading(release, progress))
+                    } else {
+                        state
+                    }
+                }
+            }
+
+            downloadResult.fold(
+                onSuccess = { apkPath ->
+                    _uiState.update {
+                        it.copy(updateState = UpdateCheckState.ReadyToInstall(release, apkPath))
+                    }
+                    triggerInstall(apkPath)
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            updateState = UpdateCheckState.Error(
+                                err.message ?: "APK indirilemedi."
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun triggerInstall(apkPath: String) {
+        if (!updateService.canRequestPackageInstalls()) {
+            updateService.openUnknownSourcesSettings()
+            return
+        }
+        val launched = updateService.launchApkInstaller(apkPath)
+        if (!launched) {
+            _uiState.update {
+                it.copy(updateState = UpdateCheckState.Error("Kurulum penceresi açılamadı."))
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(updateBannerDismissed = true) }
+    }
+
     override fun onCleared() {
         speechController.destroy()
         ttsController.shutdown()
@@ -544,8 +671,10 @@ class TranslatorViewModel(
         private val offlineModelManager: OfflineModelManager,
         private val preferencesStore: UserPreferencesStore,
         private val historyStore: ConversationHistoryStore,
+        private val updateService: AppUpdateService,
         private val isOnlineFlow: StateFlow<Boolean>,
-        private val buildConfigApiKey: String
+        private val buildConfigApiKey: String,
+        private val currentVersionName: String
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -556,8 +685,10 @@ class TranslatorViewModel(
                 offlineModelManager = offlineModelManager,
                 preferencesStore = preferencesStore,
                 historyStore = historyStore,
+                updateService = updateService,
                 isOnlineFlow = isOnlineFlow,
-                buildConfigApiKey = buildConfigApiKey
+                buildConfigApiKey = buildConfigApiKey,
+                currentVersionName = currentVersionName
             ) as T
         }
     }
