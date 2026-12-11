@@ -6,10 +6,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import com.bascevir.app.core.theme.BasCevirTheme
-import com.bascevir.app.feature.translator.ui.TranslatorStarterScreen
+import com.bascevir.app.feature.translator.ui.TranslatorScreen
+import com.bascevir.app.feature.translator.ui.TranslatorViewModel
 
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: TranslatorViewModel by viewModels {
+        (application as BasCevirApp).container.createTranslatorViewModelFactory()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -18,7 +25,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             BasCevirTheme {
-                TranslatorStarterScreen()
+                TranslatorScreen(viewModel = viewModel)
             }
         }
     }

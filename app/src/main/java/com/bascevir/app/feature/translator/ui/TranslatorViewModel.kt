@@ -1,0 +1,458 @@
+package com.bascevir.app.feature.translator.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.bascevir.app.core.audio.SpeechRecognitionController
+import com.bascevir.app.core.audio.TtsController
+import com.bascevir.app.core.model.SupportedLanguage
+import com.bascevir.app.core.model.SupportedLanguages
+import com.bascevir.app.data.local.UserPreferencesStore
+import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
+import com.bascevir.app.feature.translator.data.MissingOfflineModelException
+import com.bascevir.app.feature.translator.data.OfflineModelManager
+import com.bascevir.app.feature.translator.domain.MicTriggerMode
+import com.bascevir.app.feature.translator.domain.SessionPhase
+import com.bascevir.app.feature.translator.domain.SpeakerSide
+import com.bascevir.app.feature.translator.domain.TranslationMessage
+import com.bascevir.app.feature.translator.domain.TranslationMode
+import com.bascevir.app.feature.translator.domain.TranslatorUiState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+class TranslatorViewModel(
+    private val speechController: SpeechRecognitionController,
+    private val ttsController: TtsController,
+    private val coordinator: HybridTranslationCoordinator,
+    private val offlineModelManager: OfflineModelManager,
+    private val preferencesStore: UserPreferencesStore,
+    private val isOnlineFlow: StateFlow<Boolean>,
+    private val buildConfigApiKey: String
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        TranslatorUiState(
+            isOnline = isOnlineFlow.value,
+            hasEffectiveOnlineKey = buildConfigApiKey.isNotBlank()
+        )
+    )
+    val uiState: StateFlow<TranslatorUiState> = _uiState.asStateFlow()
+
+    init {
+        observeOnlineStatus()
+        observePreferences()
+        refreshDownloadedModels()
+    }
+
+    private fun observeOnlineStatus() {
+        viewModelScope.launch {
+            isOnlineFlow.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+            }
+        }
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            preferencesStore.preferencesFlow.collect { prefs ->
+                val left = SupportedLanguages.findById(prefs.leftLanguageId)
+                    ?: SupportedLanguages.Turkish
+                val right = SupportedLanguages.findById(prefs.rightLanguageId)
+                    ?: SupportedLanguages.EnglishUS
+                val hasKey = prefs.geminiApiKey.isNotBlank() || buildConfigApiKey.isNotBlank()
+                _uiState.update {
+                    it.copy(
+                        leftLanguage = left,
+                        rightLanguage = right,
+                        translationMode = prefs.translationMode,
+                        autoSpeak = prefs.autoSpeak,
+                        speechRate = prefs.speechRate,
+                        geminiApiKey = prefs.geminiApiKey,
+                        hasEffectiveOnlineKey = hasKey,
+                        wifiOnlyDownload = prefs.wifiOnlyDownload
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshDownloadedModels() {
+        viewModelScope.launch {
+            val downloaded = offlineModelManager.getDownloadedModelCodes()
+            _uiState.update { it.copy(downloadedMlKitCodes = downloaded) }
+        }
+    }
+
+    fun selectLanguage(side: SpeakerSide, language: SupportedLanguage) {
+        viewModelScope.launch {
+            when (side) {
+                SpeakerSide.LEFT -> {
+                    _uiState.update { it.copy(leftLanguage = language) }
+                    preferencesStore.setLeftLanguage(language.id)
+                }
+
+                SpeakerSide.RIGHT -> {
+                    _uiState.update { it.copy(rightLanguage = language) }
+                    preferencesStore.setRightLanguage(language.id)
+                }
+            }
+        }
+    }
+
+    fun swapLanguages() {
+        val current = _uiState.value
+        val newLeft = current.rightLanguage
+        val newRight = current.leftLanguage
+        _uiState.update {
+            it.copy(leftLanguage = newLeft, rightLanguage = newRight)
+        }
+        viewModelScope.launch {
+            preferencesStore.setLanguagePair(newLeft.id, newRight.id)
+        }
+    }
+
+    fun setTranslationMode(mode: TranslationMode) {
+        _uiState.update { it.copy(translationMode = mode) }
+        viewModelScope.launch { preferencesStore.setTranslationMode(mode) }
+    }
+
+    fun setAutoSpeak(enabled: Boolean) {
+        _uiState.update { it.copy(autoSpeak = enabled) }
+        viewModelScope.launch { preferencesStore.setAutoSpeak(enabled) }
+    }
+
+    fun setSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(0.75f, 1.25f)
+        _uiState.update { it.copy(speechRate = clamped) }
+        viewModelScope.launch { preferencesStore.setSpeechRate(clamped) }
+    }
+
+    fun setGeminiApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        _uiState.update {
+            it.copy(
+                geminiApiKey = trimmed,
+                hasEffectiveOnlineKey = trimmed.isNotBlank() || buildConfigApiKey.isNotBlank()
+            )
+        }
+        viewModelScope.launch { preferencesStore.setGeminiApiKey(trimmed) }
+    }
+
+    fun setWifiOnlyDownload(wifiOnly: Boolean) {
+        _uiState.update { it.copy(wifiOnlyDownload = wifiOnly) }
+        viewModelScope.launch { preferencesStore.setWifiOnlyDownload(wifiOnly) }
+    }
+
+    fun toggleFaceToFaceMode() {
+        _uiState.update { it.copy(faceToFaceMode = !it.faceToFaceMode) }
+    }
+
+    fun clearMessages() {
+        ttsController.stop()
+        _uiState.update {
+            it.copy(
+                messages = emptyList(),
+                phase = if (it.phase is SessionPhase.Speaking) SessionPhase.Idle else it.phase
+            )
+        }
+    }
+
+    fun deleteMessage(messageId: String) {
+        val currentPhase = _uiState.value.phase
+        if (currentPhase is SessionPhase.Speaking && currentPhase.messageId == messageId) {
+            ttsController.stop()
+        }
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.filterNot { it.id == messageId },
+                phase = if (state.phase is SessionPhase.Speaking && state.phase.messageId == messageId) {
+                    SessionPhase.Idle
+                } else {
+                    state.phase
+                }
+            )
+        }
+    }
+
+    fun dismissError() {
+        if (_uiState.value.phase is SessionPhase.Error) {
+            _uiState.update { it.copy(phase = SessionPhase.Idle) }
+        }
+    }
+
+    /**
+     * Akilli Hibrit Mikrofon — Parmak butona dokundugu anda cagirilir.
+     * Barge-in korumasi: Aktif TTS varsa aninda durdurur.
+     */
+    fun onMicPressStart(side: SpeakerSide) {
+        val state = _uiState.value
+
+        // Barge-in: TTS konusuyorsa aninda kes
+        if (state.phase is SessionPhase.Speaking) {
+            ttsController.stop()
+        }
+
+        // Baska bir taraf dinliyorsa once onu iptal et
+        if (state.phase is SessionPhase.Listening) {
+            speechController.cancel()
+        }
+
+        val sourceLang = if (side == SpeakerSide.LEFT) state.leftLanguage else state.rightLanguage
+        val preferOffline = state.translationMode == TranslationMode.OFFLINE_ONLY || !state.isOnline
+
+        _uiState.update {
+            it.copy(
+                phase = SessionPhase.Listening(
+                    side = side,
+                    partialText = "",
+                    rmsDb = 0f,
+                    triggerMode = MicTriggerMode.TOGGLE
+                )
+            )
+        }
+
+        speechController.startListening(
+            bcp47Tag = sourceLang.bcp47Tag,
+            preferOffline = preferOffline,
+            onPartialResult = { partial ->
+                _uiState.update { current ->
+                    val listening = current.phase as? SessionPhase.Listening
+                    if (listening != null && listening.side == side) {
+                        current.copy(phase = listening.copy(partialText = partial))
+                    } else {
+                        current
+                    }
+                }
+            },
+            onRmsChanged = { rms ->
+                _uiState.update { current ->
+                    val listening = current.phase as? SessionPhase.Listening
+                    if (listening != null && listening.side == side) {
+                        current.copy(phase = listening.copy(rmsDb = rms))
+                    } else {
+                        current
+                    }
+                }
+            },
+            onFinalResult = { finalText ->
+                translateSpokenText(side = side, spokenText = finalText)
+            },
+            onError = { errorMsg ->
+                _uiState.update { current ->
+                    if (current.phase is SessionPhase.Listening) {
+                        current.copy(phase = SessionPhase.Error(errorMsg))
+                    } else {
+                        current
+                    }
+                }
+            }
+        )
+    }
+
+    /**
+     * Kullanici >= 350ms basili tuttugunda Push-to-Talk moduna gecer.
+     */
+    fun markPushToTalkActive(side: SpeakerSide) {
+        _uiState.update { current ->
+            val listening = current.phase as? SessionPhase.Listening
+            if (listening != null && listening.side == side) {
+                current.copy(phase = listening.copy(triggerMode = MicTriggerMode.PUSH_TO_TALK))
+            } else {
+                current
+            }
+        }
+    }
+
+    /**
+     * Push-to-Talk parmak birakildiginda veya Toggle modunda tekrar basildiginda dinlemeyi bitirir.
+     */
+    fun stopListeningAndTranslate(side: SpeakerSide) {
+        val listening = _uiState.value.phase as? SessionPhase.Listening ?: return
+        if (listening.side != side) return
+        speechController.stopListening()
+    }
+
+    fun cancelListening() {
+        speechController.cancel()
+        if (_uiState.value.phase is SessionPhase.Listening) {
+            _uiState.update { it.copy(phase = SessionPhase.Idle) }
+        }
+    }
+
+    fun translateTypedText(side: SpeakerSide, text: String) {
+        val cleaned = text.trim()
+        if (cleaned.isBlank()) return
+        ttsController.stop()
+        speechController.cancel()
+        translateSpokenText(side = side, spokenText = cleaned)
+    }
+
+    private fun translateSpokenText(side: SpeakerSide, spokenText: String) {
+        val state = _uiState.value
+        val sourceLang = if (side == SpeakerSide.LEFT) state.leftLanguage else state.rightLanguage
+        val targetLang = if (side == SpeakerSide.LEFT) state.rightLanguage else state.leftLanguage
+
+        _uiState.update {
+            it.copy(phase = SessionPhase.Translating(side = side, sourceText = spokenText))
+        }
+
+        viewModelScope.launch {
+            val result = coordinator.translate(
+                text = spokenText,
+                sourceLanguage = sourceLang,
+                targetLanguage = targetLang,
+                mode = _uiState.value.translationMode
+            )
+
+            result.fold(
+                onSuccess = { translation ->
+                    val message = TranslationMessage(
+                        id = UUID.randomUUID().toString(),
+                        side = side,
+                        sourceLanguage = sourceLang,
+                        targetLanguage = targetLang,
+                        originalText = spokenText,
+                        translatedText = translation.translatedText,
+                        translationSource = translation.source,
+                        timestampMillis = System.currentTimeMillis()
+                    )
+                    _uiState.update { current ->
+                        current.copy(
+                            messages = current.messages + message,
+                            phase = SessionPhase.Idle
+                        )
+                    }
+                    if (_uiState.value.autoSpeak) {
+                        speakMessage(message)
+                    }
+                },
+                onFailure = { err ->
+                    val missingCodes = (err as? MissingOfflineModelException)
+                        ?.missingMlKitCodes
+                        .orEmpty()
+                    _uiState.update { current ->
+                        current.copy(
+                            phase = SessionPhase.Error(
+                                message = err.message ?: "Çeviri sırasında bir hata oluştu.",
+                                missingModelCodes = missingCodes
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun speakMessage(message: TranslationMessage) {
+        val currentPhase = _uiState.value.phase
+        // Ayni kart zaten okunuyorsa durdur (toggle replay)
+        if (currentPhase is SessionPhase.Speaking && currentPhase.messageId == message.id) {
+            ttsController.stop()
+            _uiState.update { it.copy(phase = SessionPhase.Idle) }
+            return
+        }
+
+        // Barge-in: Dinleme aktifse iptal et
+        if (currentPhase is SessionPhase.Listening) {
+            speechController.cancel()
+        }
+
+        _uiState.update { it.copy(phase = SessionPhase.Speaking(message.id)) }
+        ttsController.speak(
+            text = message.translatedText,
+            bcp47Tag = message.targetLanguage.bcp47Tag,
+            utteranceId = message.id,
+            speechRate = _uiState.value.speechRate,
+            onStart = {
+                _uiState.update { it.copy(phase = SessionPhase.Speaking(message.id)) }
+            },
+            onDone = {
+                _uiState.update { current ->
+                    if (current.phase is SessionPhase.Speaking && current.phase.messageId == message.id) {
+                        current.copy(phase = SessionPhase.Idle)
+                    } else {
+                        current
+                    }
+                }
+            },
+            onError = { errorMsg ->
+                _uiState.update { current ->
+                    current.copy(phase = SessionPhase.Error(errorMsg))
+                }
+            }
+        )
+    }
+
+    fun downloadOfflineModels(mlKitCodes: List<String>) {
+        val requireWifi = _uiState.value.wifiOnlyDownload
+        mlKitCodes.distinct().forEach { code ->
+            if (code in _uiState.value.downloadingMlKitCodes) return@forEach
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(downloadingMlKitCodes = it.downloadingMlKitCodes + code)
+                }
+                val result = offlineModelManager.downloadModel(code, requireWifi = requireWifi)
+                val updatedDownloaded = offlineModelManager.getDownloadedModelCodes()
+                _uiState.update { current ->
+                    val nextPhase = if (result.isFailure) {
+                        SessionPhase.Error(
+                            result.exceptionOrNull()?.message
+                                ?: "Dil paketi indirilemedi (Wi-Fi bağlantınızı kontrol edin)."
+                        )
+                    } else if (current.phase is SessionPhase.Error &&
+                        current.phase.missingModelCodes.all { it in updatedDownloaded }
+                    ) {
+                        SessionPhase.Idle
+                    } else {
+                        current.phase
+                    }
+                    current.copy(
+                        downloadedMlKitCodes = updatedDownloaded,
+                        downloadingMlKitCodes = current.downloadingMlKitCodes - code,
+                        phase = nextPhase
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteOfflineModel(mlKitCode: String) {
+        viewModelScope.launch {
+            offlineModelManager.deleteModel(mlKitCode)
+            refreshDownloadedModels()
+        }
+    }
+
+    override fun onCleared() {
+        speechController.destroy()
+        ttsController.shutdown()
+        super.onCleared()
+    }
+
+    class Factory(
+        private val speechController: SpeechRecognitionController,
+        private val ttsController: TtsController,
+        private val coordinator: HybridTranslationCoordinator,
+        private val offlineModelManager: OfflineModelManager,
+        private val preferencesStore: UserPreferencesStore,
+        private val isOnlineFlow: StateFlow<Boolean>,
+        private val buildConfigApiKey: String
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return TranslatorViewModel(
+                speechController = speechController,
+                ttsController = ttsController,
+                coordinator = coordinator,
+                offlineModelManager = offlineModelManager,
+                preferencesStore = preferencesStore,
+                isOnlineFlow = isOnlineFlow,
+                buildConfigApiKey = buildConfigApiKey
+            ) as T
+        }
+    }
+}

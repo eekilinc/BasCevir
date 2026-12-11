@@ -50,7 +50,10 @@ sealed interface SessionPhase {
     ) : SessionPhase
 
     data class Speaking(val messageId: String) : SessionPhase
-    data class Error(val message: String) : SessionPhase
+    data class Error(
+        val message: String,
+        val missingModelCodes: List<String> = emptyList()
+    ) : SessionPhase
 }
 
 data class TranslatorUiState(
@@ -60,6 +63,12 @@ data class TranslatorUiState(
     val isOnline: Boolean = true,
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
+    val faceToFaceMode: Boolean = false,
+    val wifiOnlyDownload: Boolean = true,
+    val geminiApiKey: String = "",
+    val hasEffectiveOnlineKey: Boolean = false,
+    val downloadedMlKitCodes: Set<String> = emptySet(),
+    val downloadingMlKitCodes: Set<String> = emptySet(),
     val messages: List<TranslationMessage> = emptyList(),
     val phase: SessionPhase = SessionPhase.Idle
 )
