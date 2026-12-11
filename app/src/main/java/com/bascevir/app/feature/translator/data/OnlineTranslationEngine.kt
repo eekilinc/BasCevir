@@ -2,6 +2,7 @@ package com.bascevir.app.feature.translator.data
 
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.feature.translator.domain.TranslationEngine
+import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,8 @@ class OnlineTranslationEngine(
     override suspend fun translate(
         text: String,
         sourceLanguage: SupportedLanguage,
-        targetLanguage: SupportedLanguage
+        targetLanguage: SupportedLanguage,
+        recentContext: List<TranslationMessage>
     ): Result<TranslationResult> = withContext(Dispatchers.IO) {
         val apiKey = apiKeyProvider().trim()
         if (apiKey.isBlank()) {
@@ -54,8 +56,14 @@ class OnlineTranslationEngine(
             append("${sourceLanguage.displayName} (${sourceLanguage.bcp47Tag}) ")
             append("to ${targetLanguage.displayName} (${targetLanguage.bcp47Tag}). ")
             append("Preserve natural conversational tone, idioms, and intent. ")
-            append("Output ONLY the translated text with no quotes, explanations, or markdown.\n\n")
-            append("Text: ")
+            append("Output ONLY the translated text with no quotes, explanations, or markdown.\n")
+            if (recentContext.isNotEmpty()) {
+                append("\nRecent conversation context (for pronoun/topic resolution only):\n")
+                recentContext.takeLast(2).forEach { msg ->
+                    append("- ${msg.originalText} => ${msg.translatedText}\n")
+                }
+            }
+            append("\nText to translate: ")
             append(text)
         }
 

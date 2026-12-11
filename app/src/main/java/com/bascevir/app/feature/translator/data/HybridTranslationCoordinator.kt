@@ -2,6 +2,7 @@ package com.bascevir.app.feature.translator.data
 
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.feature.translator.domain.TranslationEngine
+import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationResult
 
@@ -15,7 +16,8 @@ class HybridTranslationCoordinator(
         text: String,
         sourceLanguage: SupportedLanguage,
         targetLanguage: SupportedLanguage,
-        mode: TranslationMode
+        mode: TranslationMode,
+        recentContext: List<TranslationMessage> = emptyList()
     ): Result<TranslationResult> {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) {
@@ -24,7 +26,7 @@ class HybridTranslationCoordinator(
 
         return when (mode) {
             TranslationMode.OFFLINE_ONLY -> {
-                offlineEngine.translate(cleaned, sourceLanguage, targetLanguage)
+                offlineEngine.translate(cleaned, sourceLanguage, targetLanguage, recentContext)
             }
 
             TranslationMode.ONLINE_ONLY -> {
@@ -35,27 +37,28 @@ class HybridTranslationCoordinator(
                         )
                     )
                 } else {
-                    onlineEngine.translate(cleaned, sourceLanguage, targetLanguage)
+                    onlineEngine.translate(cleaned, sourceLanguage, targetLanguage, recentContext)
                 }
             }
 
             TranslationMode.AUTO -> {
                 val canTryOnline = isOnlineProvider() && hasOnlineApiKeyProvider()
                 if (canTryOnline) {
-                    val onlineResult = onlineEngine.translate(cleaned, sourceLanguage, targetLanguage)
+                    val onlineResult =
+                        onlineEngine.translate(cleaned, sourceLanguage, targetLanguage, recentContext)
                     if (onlineResult.isSuccess) {
                         return onlineResult
                     }
                     // Online basarisiz olursa sessizce Offline ML Kit motoruna dus
                     val offlineFallback =
-                        offlineEngine.translate(cleaned, sourceLanguage, targetLanguage)
+                        offlineEngine.translate(cleaned, sourceLanguage, targetLanguage, recentContext)
                     if (offlineFallback.isSuccess) {
                         return offlineFallback
                     }
                     // Ikisi de basarisizsa kullaniciya anlasilir hata ver
                     return offlineFallback
                 } else {
-                    offlineEngine.translate(cleaned, sourceLanguage, targetLanguage)
+                    offlineEngine.translate(cleaned, sourceLanguage, targetLanguage, recentContext)
                 }
             }
         }

@@ -126,6 +126,16 @@ class TranslatorViewModel(
     }
 
     fun selectLanguage(side: SpeakerSide, language: SupportedLanguage) {
+        val current = _uiState.value
+        // Ayni dil karsi tarafta zaten seciliyse iki dili otomatik takas et (TR -> TR olusmasin)
+        if (side == SpeakerSide.LEFT && language.id == current.rightLanguage.id) {
+            swapLanguages()
+            return
+        }
+        if (side == SpeakerSide.RIGHT && language.id == current.leftLanguage.id) {
+            swapLanguages()
+            return
+        }
         viewModelScope.launch {
             when (side) {
                 SpeakerSide.LEFT -> {
@@ -390,6 +400,15 @@ class TranslatorViewModel(
         }
     }
 
+    /**
+     * Uygulama arka plana alindiginda acik kalan mikrofon oturumunu guvenle kapatir.
+     */
+    fun onAppBackgrounded() {
+        if (_uiState.value.phase is SessionPhase.Listening) {
+            cancelListening()
+        }
+    }
+
     fun translateTypedText(side: SpeakerSide, text: String) {
         val cleaned = text.trim()
         if (cleaned.isBlank()) return
@@ -412,7 +431,8 @@ class TranslatorViewModel(
                 text = spokenText,
                 sourceLanguage = sourceLang,
                 targetLanguage = targetLang,
-                mode = _uiState.value.translationMode
+                mode = _uiState.value.translationMode,
+                recentContext = _uiState.value.messages.takeLast(2)
             )
 
             result.fold(

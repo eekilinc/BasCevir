@@ -2,6 +2,7 @@ package com.bascevir.app.feature.translator.data
 
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.feature.translator.domain.TranslationEngine
+import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
 import com.google.mlkit.common.model.DownloadConditions
@@ -61,7 +62,8 @@ class OfflineTranslationEngine : TranslationEngine, OfflineModelManager {
     override suspend fun translate(
         text: String,
         sourceLanguage: SupportedLanguage,
-        targetLanguage: SupportedLanguage
+        targetLanguage: SupportedLanguage,
+        recentContext: List<TranslationMessage>
     ): Result<TranslationResult> = withContext(Dispatchers.IO) {
         if (sourceLanguage.mlKitCode == targetLanguage.mlKitCode) {
             return@withContext Result.success(

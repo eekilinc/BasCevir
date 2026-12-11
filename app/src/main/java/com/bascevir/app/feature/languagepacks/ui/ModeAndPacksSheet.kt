@@ -1044,5 +1044,13 @@ private fun OfflinePacksTab(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "İpucu: İnternetsiz ses tanıma için telefonun Ayarlar → Google Sesle Yazma → Çevrimdışı konuşma tanıma bölümünden de ilgili dilleri indirmeniz önerilir.",
+            color = BasCevirColors.TextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
     }
 }

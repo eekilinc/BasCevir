@@ -5,6 +5,7 @@ import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.MissingOfflineModelException
 import com.bascevir.app.feature.translator.domain.TranslationEngine
+import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
@@ -24,7 +25,8 @@ class HybridTranslationCoordinatorTest {
         override suspend fun translate(
             text: String,
             sourceLanguage: SupportedLanguage,
-            targetLanguage: SupportedLanguage
+            targetLanguage: SupportedLanguage,
+            recentContext: List<TranslationMessage>
         ): Result<TranslationResult> {
             callCount++
             return result

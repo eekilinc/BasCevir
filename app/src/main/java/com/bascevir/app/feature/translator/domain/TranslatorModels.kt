@@ -109,6 +109,7 @@ interface TranslationEngine {
     suspend fun translate(
         text: String,
         sourceLanguage: SupportedLanguage,
-        targetLanguage: SupportedLanguage
+        targetLanguage: SupportedLanguage,
+        recentContext: List<TranslationMessage> = emptyList()
     ): Result<TranslationResult>
 }

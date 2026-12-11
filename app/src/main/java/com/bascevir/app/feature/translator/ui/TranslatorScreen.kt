@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.theme.BasCevirColors
@@ -74,6 +77,8 @@ import com.bascevir.app.feature.languagepacks.ui.ModeAndPacksSheet
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
 import com.bascevir.app.feature.translator.domain.TranslationMessage
+import com.bascevir.app.feature.translator.domain.TranslationMode
+import java.util.Locale
 import com.bascevir.app.feature.translator.ui.components.ConversationFeed
 import com.bascevir.app.feature.translator.ui.components.DualMicDock
 import com.bascevir.app.feature.translator.ui.components.LanguagePickerSheet
@@ -87,6 +92,20 @@ fun TranslatorScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val currentView = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Uygulama arka plana alindiginda acik kalan mikrofonu guvenle kapat
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.onAppBackgrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     // Ayar aciksa dinleme veya seslendirme sirasinda ekran kararmasin
     val keepScreenOn = uiState.keepScreenOnEnabled && (
@@ -307,6 +326,67 @@ fun TranslatorScreen(
                 },
                 onDismiss = viewModel::dismissError
             )
+        } else {
+            val willUseOffline = uiState.translationMode == TranslationMode.OFFLINE_ONLY ||
+                !uiState.isOnline ||
+                (uiState.translationMode == TranslationMode.AUTO && !uiState.hasEffectiveOnlineKey)
+
+            val missingActivePacks = buildList {
+                if (uiState.leftLanguage.mlKitCode !in uiState.downloadedMlKitCodes) {
+                    add(uiState.leftLanguage)
+                }
+                if (uiState.rightLanguage.mlKitCode != uiState.leftLanguage.mlKitCode &&
+                    uiState.rightLanguage.mlKitCode !in uiState.downloadedMlKitCodes
+                ) {
+                    add(uiState.rightLanguage)
+                }
+            }
+            val anyDownloading = missingActivePacks.any { it.mlKitCode in uiState.downloadingMlKitCodes }
+
+            if (willUseOffline && missingActivePacks.isNotEmpty()) {
+                val names = missingActivePacks.joinToString(" & ") { it.displayName }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BasCevirColors.OfflineOrange.copy(alpha = 0.14f))
+                        .border(
+                            1.dp,
+                            BasCevirColors.OfflineOrange.copy(alpha = 0.5f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable {
+                            if (!anyDownloading) {
+                                viewModel.downloadOfflineModels(missingActivePacks.map { it.mlKitCode })
+                            }
+                            modeSheetInitialTab = 1
+                            showModeSheet = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (anyDownloading) {
+                            "Offline dil paketi indiriliyor ($names)..."
+                        } else {
+                            "Offline çeviri için $names paketi eksik · İndir"
+                        },
+                        color = BasCevirColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "İndir",
+                        tint = BasCevirColors.OfflineOrange,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
 
         DualMicDock(
@@ -677,7 +757,7 @@ private fun AppUpdateDialog(
     } ?: return
 
     val sizeMb = if (release.apkSizeBytes > 0L) {
-        String.format("%.1f MB", release.apkSizeBytes / (1024f * 1024f))
+        String.format(Locale.getDefault(), "%.1f MB", release.apkSizeBytes / (1024f * 1024f))
     } else {
         null
     }

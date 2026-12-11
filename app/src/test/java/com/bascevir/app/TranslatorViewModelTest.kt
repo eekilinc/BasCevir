@@ -237,7 +237,8 @@ class TranslatorViewModelTest {
         override suspend fun translate(
             text: String,
             sourceLanguage: SupportedLanguage,
-            targetLanguage: SupportedLanguage
+            targetLanguage: SupportedLanguage,
+            recentContext: List<TranslationMessage>
         ): Result<TranslationResult> {
             return Result.success(
                 TranslationResult(
@@ -380,5 +381,25 @@ class TranslatorViewModelTest {
 
         assertTrue(vm.uiState.value.updateState is UpdateCheckState.ReadyToInstall)
         assertEquals("/cache/updates/BasCevir.apk", updater.launchedApkPath)
+    }
+
+    @Test
+    fun selectingOppositeActiveLanguageAutoSwapsAndBackgroundCancelsListening() = runTest {
+        val speech = FakeSpeechController()
+        val vm = createViewModel(speech = speech)
+        advanceUntilIdle()
+
+        // Sol: Turkish, Sag: EnglishUS -> Sol icin EnglishUS secilince otomatik takas olmali
+        vm.selectLanguage(SpeakerSide.LEFT, SupportedLanguages.EnglishUS)
+        advanceUntilIdle()
+        assertEquals(SupportedLanguages.EnglishUS, vm.uiState.value.leftLanguage)
+        assertEquals(SupportedLanguages.Turkish, vm.uiState.value.rightLanguage)
+
+        // Arka plana alindiginda acik dinleme iptal edilir
+        vm.onMicPressStart(SpeakerSide.LEFT)
+        assertTrue(vm.uiState.value.phase is SessionPhase.Listening)
+        vm.onAppBackgrounded()
+        assertEquals(SessionPhase.Idle, vm.uiState.value.phase)
+        assertEquals(1, speech.cancelCalled)
     }
 }

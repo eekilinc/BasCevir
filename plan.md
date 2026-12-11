@@ -1,6 +1,6 @@
 # BasÇevir — Proje Geliştirme Planı (`plan.md`)
 
-> **Durum:** Faz 1–4 Tamamlandı (v0.2.0) · Sıradaki Adım: Sabit Release Keystore & Faz 5 Cihaz İyileştirmeleri
+> **Durum:** v0.3.2 Yayında (Faz 0–5 Çekirdek + Sabit Keystore + Uygulama İçi Güncelleme + Dinamik README Tamamlandı)
 > **Platform & Teknoloji:** Native Android (**Kotlin + Jetpack Compose + Material 3**)
 > **Çalışma Modu:** Hibrit (**Online AI Çeviri + Offline ML Kit Çeviri**), Akıllı Hibrit Mikrofon (**Basılı Tut + Bas-Başlat/Durdur**)
 
