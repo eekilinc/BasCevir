@@ -67,11 +67,11 @@ jobs:
         run: |
           KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
           if [[ -n "$KEYSTORE_BASE64" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
             echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$(printf '%s' "$SECRET_KEYSTORE_PASSWORD" | tr -d '\r\n')" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$(printf '%s' "$SECRET_KEY_ALIAS" | tr -d '\r\n')" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$(printf '%s' "$SECRET_KEY_PASSWORD" | tr -d '\r\n')" >> "$GITHUB_ENV"
           else
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_FILE" \
