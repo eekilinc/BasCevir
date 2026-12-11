@@ -11,7 +11,12 @@ val localProps = Properties().apply {
         file.inputStream().use { load(it) }
     }
 }
-val geminiApiKey: String = localProps.getProperty("GEMINI_API_KEY", "").trim()
+val geminiApiKey: String = (
+    System.getenv("GEMINI_API_KEY")
+        ?: localProps.getProperty("GEMINI_API_KEY", "")
+    ).trim()
+
+val releaseKeystorePath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.bascevir.app"
@@ -21,16 +26,33 @@ android {
         applicationId = "com.bascevir.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = (System.getenv("APP_VERSION_CODE")?.toIntOrNull()) ?: 1
+        versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
     }
 
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (releaseKeystorePath != null) {
+                signingConfigs.getByName("release")
+            } else {
+                // Keystore secret tanimli degilse APK'nin Android cihaza dogrudan kurulabilmesi icin debug anahtari ile imzala
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
