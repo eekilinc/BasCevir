@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bascevir.app.core.i18n.UiStrings
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.core.theme.BasCevirLogoMark
 import com.bascevir.app.feature.translator.domain.TranslationMode
@@ -42,8 +44,10 @@ fun TopHeaderBar(
     hasMessages: Boolean,
     faceToFaceMode: Boolean,
     hasUpdateAvailable: Boolean,
+    strings: UiStrings,
     onRequestClearMessages: () -> Unit,
     onToggleFaceToFace: () -> Unit,
+    onOpenPhrasebook: () -> Unit,
     onOpenModeAndPacks: () -> Unit,
     onOpenGeneralSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -61,37 +65,56 @@ fun TopHeaderBar(
     }
 
     val modeLabel = when (translationMode) {
-        TranslationMode.OFFLINE_ONLY -> "Offline Mod"
-        TranslationMode.ONLINE_ONLY -> if (isOnline) "Sadece Online" else "Ağ Yok"
-        TranslationMode.AUTO -> if (isEffectivelyOnline) "Hibrit · Online" else "Hibrit · Offline"
+        TranslationMode.OFFLINE_ONLY -> strings.modeOffline
+        TranslationMode.ONLINE_ONLY -> if (isOnline) strings.modeOnlineOnly else strings.modeNoNetwork
+        TranslationMode.AUTO -> if (isEffectivelyOnline) strings.modeHybridOnline else strings.modeHybridOffline
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Sol aksiyonlar: Yuz yuze 180° mod + Sohbeti temizle
+        // Sol aksiyonlar: Yuz yuze 180° mod + Favoriler + Temizle
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onToggleFaceToFace) {
+            IconButton(
+                onClick = onToggleFaceToFace,
+                modifier = Modifier.size(38.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.ScreenRotation,
-                    contentDescription = "Yüz Yüze Mod (180°)",
+                    contentDescription = "Face-to-Face",
                     tint = if (faceToFaceMode) {
                         BasCevirColors.RightSpeakerAccent
                     } else {
                         BasCevirColors.TextSecondary
-                    }
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = onOpenPhrasebook,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = strings.favoritesTitle,
+                    tint = BasCevirColors.LeftSpeakerAccent,
+                    modifier = Modifier.size(20.dp)
                 )
             }
             if (hasMessages) {
-                IconButton(onClick = onRequestClearMessages) {
+                IconButton(
+                    onClick = onRequestClearMessages,
+                    modifier = Modifier.size(38.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Sohbeti Temizle",
-                        tint = BasCevirColors.TextSecondary
+                        contentDescription = strings.clear,
+                        tint = BasCevirColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -100,29 +123,29 @@ fun TopHeaderBar(
         // Orta Baslik & Canli Mod Rozeti
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasCevirLogoMark(size = 24.dp)
-                Spacer(modifier = Modifier.width(7.dp))
+                BasCevirLogoMark(size = 22.dp)
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "BasÇevir",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = strings.appName,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = BasCevirColors.TextPrimary
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(top = 1.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(6.dp)
                         .clip(CircleShape)
                         .background(statusDotColor)
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = modeLabel,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     color = BasCevirColors.TextSecondary
                 )
             }
@@ -135,53 +158,53 @@ fun TopHeaderBar(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(11.dp))
                     .background(BasCevirColors.Surface)
-                    .border(1.dp, BasCevirColors.Border, RoundedCornerShape(12.dp))
+                    .border(1.dp, BasCevirColors.Border, RoundedCornerShape(11.dp))
                     .clickable(onClick = onOpenModeAndPacks)
-                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                    .padding(horizontal = 8.dp, vertical = 7.dp)
             ) {
                 Box {
                     Icon(
                         imageVector = Icons.Rounded.Public,
-                        contentDescription = "Mod ve Offline Dil Paketleri",
+                        contentDescription = strings.tabPacks,
                         tint = BasCevirColors.TextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .align(Alignment.TopEnd)
                             .clip(CircleShape)
                             .background(statusDotColor)
-                            .border(1.5.dp, BasCevirColors.Surface, CircleShape)
+                            .border(1.2.dp, BasCevirColors.Surface, CircleShape)
                     )
                 }
             }
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(11.dp))
                     .background(BasCevirColors.Surface)
-                    .border(1.dp, BasCevirColors.Border, RoundedCornerShape(12.dp))
+                    .border(1.dp, BasCevirColors.Border, RoundedCornerShape(11.dp))
                     .clickable(onClick = onOpenGeneralSettings)
-                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                    .padding(horizontal = 8.dp, vertical = 7.dp)
             ) {
                 Box {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Genel Ayarlar ve Hakkında",
+                        contentDescription = strings.tabGeneralAbout,
                         tint = BasCevirColors.TextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     if (hasUpdateAvailable) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .align(Alignment.TopEnd)
                                 .clip(CircleShape)
                                 .background(BasCevirColors.LeftSpeakerAccent)
-                                .border(1.5.dp, BasCevirColors.Surface, CircleShape)
+                                .border(1.2.dp, BasCevirColors.Surface, CircleShape)
                         )
                     }
                 }

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bascevir.app.core.i18n.UiStrings
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
@@ -54,11 +57,15 @@ fun DualMicDock(
     phase: SessionPhase,
     hasMicPermission: Boolean,
     hapticEnabled: Boolean,
+    handsFreeMode: Boolean,
+    strings: UiStrings,
     onRequestMicPermission: (SpeakerSide) -> Unit,
     onMicPressStart: (SpeakerSide) -> Unit,
     onMicEnterPushToTalk: (SpeakerSide) -> Unit,
     onMicStopAndTranslate: (SpeakerSide) -> Unit,
     onOpenKeyboardInput: () -> Unit,
+    onOpenCameraOcr: () -> Unit,
+    onToggleHandsFree: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listening = phase as? SessionPhase.Listening
@@ -74,13 +81,13 @@ fun DualMicDock(
                 color = BasCevirColors.Border.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
             )
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             SmartHybridMicButton(
                 side = SpeakerSide.LEFT,
@@ -99,30 +106,66 @@ fun DualMicDock(
                 onStopAndTranslate = { onMicStopAndTranslate(SpeakerSide.LEFT) }
             )
 
-            // Orta yardimci buton: Klavye ile metin cevirisi (gurultulu ortam yedegi)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(BasCevirColors.SurfaceElevated)
-                        .border(1.dp, BasCevirColors.Border, CircleShape)
-                        .clickable(enabled = !isTranslating, onClick = onOpenKeyboardInput),
-                    contentAlignment = Alignment.Center
+            // Orta yardimci araclar: Kamera (OCR), Klavye, Eller Serbest (Hands-Free)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Keyboard,
-                        contentDescription = "Yazarak Çevir",
-                        tint = BasCevirColors.TextSecondary,
-                        modifier = Modifier.size(22.dp)
+                    UtilityCircleButton(
+                        icon = Icons.Rounded.CameraAlt,
+                        contentDescription = strings.ocrTitle,
+                        tint = BasCevirColors.TextPrimary,
+                        background = BasCevirColors.SurfaceElevated,
+                        borderColor = BasCevirColors.Border,
+                        enabled = !isTranslating,
+                        onClick = onOpenCameraOcr
+                    )
+                    UtilityCircleButton(
+                        icon = Icons.Rounded.Keyboard,
+                        contentDescription = strings.writeLabel,
+                        tint = BasCevirColors.TextPrimary,
+                        background = BasCevirColors.SurfaceElevated,
+                        borderColor = BasCevirColors.Border,
+                        enabled = !isTranslating,
+                        onClick = onOpenKeyboardInput
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Yaz",
-                    color = BasCevirColors.TextSecondary,
-                    fontSize = 11.sp
-                )
+
+                // Hands-Free (Eller Serbest Dongu) chip
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (handsFreeMode) BasCevirColors.OnlineGreen.copy(alpha = 0.20f)
+                            else BasCevirColors.SurfaceElevated
+                        )
+                        .border(
+                            1.dp,
+                            if (handsFreeMode) BasCevirColors.OnlineGreen else BasCevirColors.Border,
+                            RoundedCornerShape(50)
+                        )
+                        .clickable(onClick = onToggleHandsFree)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AllInclusive,
+                        contentDescription = strings.handsFreeLabel,
+                        tint = if (handsFreeMode) BasCevirColors.OnlineGreen else BasCevirColors.TextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = strings.handsFreeLabel,
+                        color = if (handsFreeMode) BasCevirColors.OnlineGreen else BasCevirColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = if (handsFreeMode) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
             }
 
             SmartHybridMicButton(
@@ -142,6 +185,34 @@ fun DualMicDock(
                 onStopAndTranslate = { onMicStopAndTranslate(SpeakerSide.RIGHT) }
             )
         }
+    }
+}
+
+@Composable
+private fun UtilityCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color,
+    background: Color,
+    borderColor: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(background)
+            .border(1.dp, borderColor, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -184,7 +255,7 @@ private fun SmartHybridMicButton(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(88.dp),
+            modifier = Modifier.size(86.dp),
             contentAlignment = Alignment.Center
         ) {
             if (isListeningThisSide) {
@@ -256,16 +327,26 @@ private fun SmartHybridMicButton(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (isListeningThisSide && triggerMode == MicTriggerMode.TOGGLE) {
-                        Icons.Rounded.Stop
-                    } else {
-                        Icons.Rounded.Mic
-                    },
-                    contentDescription = "$languageName Mikrofon",
-                    tint = if (isListeningThisSide) onAccentColor else accentColor,
-                    modifier = Modifier.size(32.dp)
-                )
+                if (isListeningThisSide) {
+                    WaveformEqualizer(
+                        rmsDb = rmsDb,
+                        color = onAccentColor,
+                        barCount = 5,
+                        maxHeight = 26.dp,
+                        barWidth = 3.5.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isListeningThisSide && triggerMode == MicTriggerMode.TOGGLE) {
+                            Icons.Rounded.Stop
+                        } else {
+                            Icons.Rounded.Mic
+                        },
+                        contentDescription = "$languageName Mic",
+                        tint = accentColor,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
         }
 

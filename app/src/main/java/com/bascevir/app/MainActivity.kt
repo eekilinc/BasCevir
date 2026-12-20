@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bascevir.app.core.theme.BasCevirTheme
 import com.bascevir.app.feature.translator.domain.AppThemeMode
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         // Fiziksel ses tuslari dogrudan ceviri seslendirme (medya) sesini ayarlasin
         volumeControlStream = AudioManager.STREAM_MUSIC
@@ -55,7 +57,10 @@ class MainActivity : ComponentActivity() {
             }
 
             BasCevirTheme(themeMode = uiState.themeMode) {
-                TranslatorScreen(viewModel = viewModel)
+                TranslatorScreen(
+                    viewModel = viewModel,
+                    ocrManager = (application as BasCevirApp).container.ocrManager
+                )
             }
         }
     }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Stop
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,31 +72,38 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bascevir.app.core.i18n.UiStrings
+import com.bascevir.app.core.i18n.stringsFor
 import com.bascevir.app.core.model.SupportedLanguage
+import com.bascevir.app.core.ocr.OcrManager
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.feature.languagepacks.ui.ModeAndPacksSheet
+import com.bascevir.app.feature.ocr.ui.OcrTranslateDialog
+import com.bascevir.app.feature.phrasebook.ui.PhrasebookSheet
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
 import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
-import java.util.Locale
 import com.bascevir.app.feature.translator.ui.components.ConversationFeed
 import com.bascevir.app.feature.translator.ui.components.DualMicDock
 import com.bascevir.app.feature.translator.ui.components.LanguagePickerSheet
 import com.bascevir.app.feature.translator.ui.components.LanguageSelectorBar
+import com.bascevir.app.feature.translator.ui.components.SplitFaceToFaceView
 import com.bascevir.app.feature.translator.ui.components.TopHeaderBar
+import java.util.Locale
 
 @Composable
 fun TranslatorScreen(
-    viewModel: TranslatorViewModel
+    viewModel: TranslatorViewModel,
+    ocrManager: OcrManager
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = remember(uiState.appUiLanguage) { stringsFor(uiState.appUiLanguage) }
     val context = LocalContext.current
     val currentView = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Uygulama arka plana alindiginda acik kalan mikrofonu guvenle kapat
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -107,11 +116,11 @@ fun TranslatorScreen(
         }
     }
 
-    // Ayar aciksa dinleme veya seslendirme sirasinda ekran kararmasin
     val keepScreenOn = uiState.keepScreenOnEnabled && (
         uiState.phase is SessionPhase.Listening ||
             uiState.phase is SessionPhase.Translating ||
-            uiState.phase is SessionPhase.Speaking
+            uiState.phase is SessionPhase.Speaking ||
+            uiState.faceToFaceMode
         )
     DisposableEffect(currentView, keepScreenOn) {
         currentView.keepScreenOn = keepScreenOn
@@ -123,10 +132,13 @@ fun TranslatorScreen(
     var pickerSide by remember { mutableStateOf<SpeakerSide?>(null) }
     var showModeSheet by remember { mutableStateOf(false) }
     var modeSheetInitialTab by remember { mutableIntStateOf(0) }
+    var showPhrasebook by remember { mutableStateOf(false) }
+    var showOcrDialog by remember { mutableStateOf(false) }
     var showKeyboardDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var fullscreenMessage by remember { mutableStateOf<TranslationMessage?>(null) }
+    var editingMessage by remember { mutableStateOf<TranslationMessage?>(null) }
     var pendingMicSideAfterPermission by remember { mutableStateOf<SpeakerSide?>(null) }
 
     var hasMicPermission by remember {
@@ -147,11 +159,7 @@ fun TranslatorScreen(
         if (granted && side != null) {
             viewModel.onMicPressStart(side)
         } else if (!granted) {
-            Toast.makeText(
-                context,
-                "Sesli çeviri için mikrofon izni gereklidir.",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(context, strings.micPermissionNeeded, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -166,61 +174,128 @@ fun TranslatorScreen(
             .background(BasCevirColors.Background)
             .safeDrawingPadding()
     ) {
-        val hasUpdateAvailable = uiState.updateState is UpdateCheckState.Available ||
-            uiState.updateState is UpdateCheckState.Downloading ||
-            uiState.updateState is UpdateCheckState.ReadyToInstall
+        if (uiState.faceToFaceMode) {
+            SplitFaceToFaceView(
+                leftLanguage = uiState.leftLanguage,
+                rightLanguage = uiState.rightLanguage,
+                messages = uiState.messages,
+                phase = uiState.phase,
+                strings = strings,
+                hasMicPermission = hasMicPermission,
+                onRequestMicPermission = ::requestMicPermission,
+                onMicPressStart = viewModel::onMicPressStart,
+                onMicStopAndTranslate = viewModel::stopListeningAndTranslate,
+                onSwapLanguages = viewModel::swapLanguages,
+                onReplayMessage = { msg -> viewModel.speakMessage(msg) },
+                onExitFaceToFace = viewModel::toggleFaceToFaceMode,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            val hasUpdateAvailable = uiState.updateState is UpdateCheckState.Available ||
+                uiState.updateState is UpdateCheckState.Downloading ||
+                uiState.updateState is UpdateCheckState.ReadyToInstall
 
-        TopHeaderBar(
-            translationMode = uiState.translationMode,
-            isOnline = uiState.isOnline,
-            hasOnlineApiKey = uiState.hasEffectiveOnlineKey,
-            hasMessages = uiState.messages.isNotEmpty(),
-            faceToFaceMode = uiState.faceToFaceMode,
-            hasUpdateAvailable = hasUpdateAvailable,
-            onRequestClearMessages = { showClearConfirmDialog = true },
-            onToggleFaceToFace = viewModel::toggleFaceToFaceMode,
-            onOpenModeAndPacks = {
-                viewModel.refreshDownloadedModels()
-                modeSheetInitialTab = 0
-                showModeSheet = true
-            },
-            onOpenGeneralSettings = {
-                viewModel.refreshDownloadedModels()
-                modeSheetInitialTab = 2
-                showModeSheet = true
+            TopHeaderBar(
+                translationMode = uiState.translationMode,
+                isOnline = uiState.isOnline,
+                hasOnlineApiKey = uiState.hasEffectiveOnlineKey,
+                hasMessages = uiState.messages.isNotEmpty(),
+                faceToFaceMode = uiState.faceToFaceMode,
+                hasUpdateAvailable = hasUpdateAvailable,
+                strings = strings,
+                onRequestClearMessages = { showClearConfirmDialog = true },
+                onToggleFaceToFace = viewModel::toggleFaceToFaceMode,
+                onOpenPhrasebook = { showPhrasebook = true },
+                onOpenModeAndPacks = {
+                    viewModel.refreshDownloadedModels()
+                    modeSheetInitialTab = 0
+                    showModeSheet = true
+                },
+                onOpenGeneralSettings = {
+                    viewModel.refreshDownloadedModels()
+                    modeSheetInitialTab = 2
+                    showModeSheet = true
+                }
+            )
+
+            LanguageSelectorBar(
+                leftLanguage = uiState.leftLanguage,
+                rightLanguage = uiState.rightLanguage,
+                downloadedMlKitCodes = uiState.downloadedMlKitCodes,
+                onLeftClick = { pickerSide = SpeakerSide.LEFT },
+                onRightClick = { pickerSide = SpeakerSide.RIGHT },
+                onSwapClick = viewModel::swapLanguages
+            )
+
+            if (!uiState.updateBannerDismissed) {
+                val availableRelease = when (val st = uiState.updateState) {
+                    is UpdateCheckState.Available -> st.release
+                    is UpdateCheckState.Downloading -> st.release
+                    is UpdateCheckState.ReadyToInstall -> st.release
+                    else -> null
+                }
+                if (availableRelease != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.14f))
+                            .border(
+                                1.dp,
+                                BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.45f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { showUpdateDialog = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = BasCevirColors.LeftSpeakerAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (val st = uiState.updateState) {
+                                    is UpdateCheckState.Downloading ->
+                                        "${strings.downloading} (${availableRelease.tagName}): %${(st.progress * 100).toInt()}"
+                                    is UpdateCheckState.ReadyToInstall ->
+                                        strings.updateReadyBanner.format(availableRelease.tagName)
+                                    else ->
+                                        strings.updateAvailableBanner.format(availableRelease.tagName)
+                                },
+                                color = BasCevirColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = strings.close,
+                            tint = BasCevirColors.TextSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable(onClick = viewModel::dismissUpdateBanner)
+                        )
+                    }
+                }
             }
-        )
 
-        LanguageSelectorBar(
-            leftLanguage = uiState.leftLanguage,
-            rightLanguage = uiState.rightLanguage,
-            downloadedMlKitCodes = uiState.downloadedMlKitCodes,
-            onLeftClick = { pickerSide = SpeakerSide.LEFT },
-            onRightClick = { pickerSide = SpeakerSide.RIGHT },
-            onSwapClick = viewModel::swapLanguages
-        )
-
-        if (!uiState.updateBannerDismissed) {
-            val availableRelease = when (val st = uiState.updateState) {
-                is UpdateCheckState.Available -> st.release
-                is UpdateCheckState.Downloading -> st.release
-                is UpdateCheckState.ReadyToInstall -> st.release
-                else -> null
-            }
-            if (availableRelease != null) {
+            if (uiState.handsFreeMode) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 3.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.14f))
-                        .border(
-                            1.dp,
-                            BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.45f),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { showUpdateDialog = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BasCevirColors.OnlineGreen.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -229,178 +304,159 @@ fun TranslatorScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
+                            imageVector = Icons.Rounded.AllInclusive,
                             contentDescription = null,
-                            tint = BasCevirColors.LeftSpeakerAccent,
-                            modifier = Modifier.size(18.dp)
+                            tint = BasCevirColors.OnlineGreen,
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = when (val st = uiState.updateState) {
-                                is UpdateCheckState.Downloading ->
-                                    "İndiriliyor (${availableRelease.tagName}): %${(st.progress * 100).toInt()}"
-                                is UpdateCheckState.ReadyToInstall ->
-                                    "${availableRelease.tagName} indirildi · Kurmak için dokun"
-                                else ->
-                                    "Yeni sürüm hazır (${availableRelease.tagName}) · Güncelle"
+                            text = strings.handsFreeBanner,
+                            color = BasCevirColors.OnlineGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        text = strings.close,
+                        color = BasCevirColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(onClick = viewModel::toggleHandsFreeMode)
+                    )
+                }
+            }
+
+            ConversationFeed(
+                messages = uiState.messages,
+                phase = uiState.phase,
+                leftLanguage = uiState.leftLanguage,
+                rightLanguage = uiState.rightLanguage,
+                fontScale = uiState.fontScale,
+                strings = strings,
+                onReplayMessage = { msg -> viewModel.speakMessage(msg) },
+                onToggleFavorite = viewModel::toggleFavorite,
+                onEditMessage = { editingMessage = it },
+                onOpenFullscreen = { fullscreenMessage = it },
+                onCopyText = { text ->
+                    val clipboard =
+                        context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("BasÇevir", text))
+                    Toast.makeText(context, strings.copied, Toast.LENGTH_SHORT).show()
+                },
+                onShareMessage = { msg ->
+                    val shareText = buildString {
+                        append(msg.originalText)
+                        append("\n→ ")
+                        append(msg.translatedText)
+                        if (msg.transliteration.isNotBlank()) {
+                            append("\n(")
+                            append(msg.transliteration)
+                            append(")")
+                        }
+                    }
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, strings.shareTitle))
+                },
+                onDeleteMessage = viewModel::deleteMessage,
+                onCancelListening = viewModel::cancelListening,
+                modifier = Modifier.weight(1f)
+            )
+
+            val errorPhase = uiState.phase as? SessionPhase.Error
+            if (errorPhase != null) {
+                ErrorBanner(
+                    errorPhase = errorPhase,
+                    onDownloadMissingModels = {
+                        viewModel.downloadOfflineModels(errorPhase.missingModelCodes)
+                        modeSheetInitialTab = 1
+                        showModeSheet = true
+                    },
+                    onDismiss = viewModel::dismissError
+                )
+            } else {
+                val willUseOffline = uiState.translationMode == TranslationMode.OFFLINE_ONLY ||
+                    !uiState.isOnline ||
+                    (uiState.translationMode == TranslationMode.AUTO && !uiState.hasEffectiveOnlineKey)
+
+                val missingActivePacks = buildList {
+                    if (uiState.leftLanguage.mlKitCode !in uiState.downloadedMlKitCodes) {
+                        add(uiState.leftLanguage)
+                    }
+                    if (uiState.rightLanguage.mlKitCode != uiState.leftLanguage.mlKitCode &&
+                        uiState.rightLanguage.mlKitCode !in uiState.downloadedMlKitCodes
+                    ) {
+                        add(uiState.rightLanguage)
+                    }
+                }
+                val anyDownloading = missingActivePacks.any { it.mlKitCode in uiState.downloadingMlKitCodes }
+
+                if (willUseOffline && missingActivePacks.isNotEmpty()) {
+                    val names = missingActivePacks.joinToString(" & ") { it.displayName }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BasCevirColors.OfflineOrange.copy(alpha = 0.14f))
+                            .border(
+                                1.dp,
+                                BasCevirColors.OfflineOrange.copy(alpha = 0.5f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                if (!anyDownloading) {
+                                    viewModel.downloadOfflineModels(missingActivePacks.map { it.mlKitCode })
+                                }
+                                modeSheetInitialTab = 1
+                                showModeSheet = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (anyDownloading) {
+                                "${strings.downloading} ($names)..."
+                            } else {
+                                strings.offlinePackMissing.format(names)
                             },
                             color = BasCevirColors.TextPrimary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Download",
+                            tint = BasCevirColors.OfflineOrange,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Gizle",
-                        tint = BasCevirColors.TextSecondary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable(onClick = viewModel::dismissUpdateBanner)
-                    )
                 }
             }
-        }
 
-        if (uiState.faceToFaceMode) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BasCevirColors.RightSpeakerAccent.copy(alpha = 0.12f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Yüz Yüze Mod açık · Sol kartlar karşı taraf için 180° çevrili",
-                    color = BasCevirColors.RightSpeakerAccent,
-                    fontSize = 11.sp
-                )
-                Text(
-                    text = "Kapat",
-                    color = BasCevirColors.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(onClick = viewModel::toggleFaceToFaceMode)
-                )
-            }
-        }
-
-        ConversationFeed(
-            messages = uiState.messages,
-            phase = uiState.phase,
-            leftLanguage = uiState.leftLanguage,
-            rightLanguage = uiState.rightLanguage,
-            faceToFaceMode = uiState.faceToFaceMode,
-            fontScale = uiState.fontScale,
-            onReplayMessage = viewModel::speakMessage,
-            onOpenFullscreen = { fullscreenMessage = it },
-            onCopyText = { text ->
-                val clipboard =
-                    context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("BasÇevir", text))
-                Toast.makeText(context, "Çeviri kopyalandı", Toast.LENGTH_SHORT).show()
-            },
-            onShareMessage = { msg ->
-                val shareText = "${msg.originalText}\n→ ${msg.translatedText}"
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                context.startActivity(Intent.createChooser(sendIntent, "Çeviriyi Paylaş"))
-            },
-            onDeleteMessage = viewModel::deleteMessage,
-            onCancelListening = viewModel::cancelListening,
-            modifier = Modifier.weight(1f)
-        )
-
-        val errorPhase = uiState.phase as? SessionPhase.Error
-        if (errorPhase != null) {
-            ErrorBanner(
-                errorPhase = errorPhase,
-                onDownloadMissingModels = {
-                    viewModel.downloadOfflineModels(errorPhase.missingModelCodes)
-                    modeSheetInitialTab = 1
-                    showModeSheet = true
-                },
-                onDismiss = viewModel::dismissError
+            DualMicDock(
+                leftLanguage = uiState.leftLanguage,
+                rightLanguage = uiState.rightLanguage,
+                phase = uiState.phase,
+                hasMicPermission = hasMicPermission,
+                hapticEnabled = uiState.hapticEnabled,
+                handsFreeMode = uiState.handsFreeMode,
+                strings = strings,
+                onRequestMicPermission = ::requestMicPermission,
+                onMicPressStart = viewModel::onMicPressStart,
+                onMicEnterPushToTalk = viewModel::markPushToTalkActive,
+                onMicStopAndTranslate = viewModel::stopListeningAndTranslate,
+                onOpenKeyboardInput = { showKeyboardDialog = true },
+                onOpenCameraOcr = { showOcrDialog = true },
+                onToggleHandsFree = viewModel::toggleHandsFreeMode
             )
-        } else {
-            val willUseOffline = uiState.translationMode == TranslationMode.OFFLINE_ONLY ||
-                !uiState.isOnline ||
-                (uiState.translationMode == TranslationMode.AUTO && !uiState.hasEffectiveOnlineKey)
-
-            val missingActivePacks = buildList {
-                if (uiState.leftLanguage.mlKitCode !in uiState.downloadedMlKitCodes) {
-                    add(uiState.leftLanguage)
-                }
-                if (uiState.rightLanguage.mlKitCode != uiState.leftLanguage.mlKitCode &&
-                    uiState.rightLanguage.mlKitCode !in uiState.downloadedMlKitCodes
-                ) {
-                    add(uiState.rightLanguage)
-                }
-            }
-            val anyDownloading = missingActivePacks.any { it.mlKitCode in uiState.downloadingMlKitCodes }
-
-            if (willUseOffline && missingActivePacks.isNotEmpty()) {
-                val names = missingActivePacks.joinToString(" & ") { it.displayName }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BasCevirColors.OfflineOrange.copy(alpha = 0.14f))
-                        .border(
-                            1.dp,
-                            BasCevirColors.OfflineOrange.copy(alpha = 0.5f),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable {
-                            if (!anyDownloading) {
-                                viewModel.downloadOfflineModels(missingActivePacks.map { it.mlKitCode })
-                            }
-                            modeSheetInitialTab = 1
-                            showModeSheet = true
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (anyDownloading) {
-                            "Offline dil paketi indiriliyor ($names)..."
-                        } else {
-                            "Offline çeviri için $names paketi eksik · İndir"
-                        },
-                        color = BasCevirColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = "İndir",
-                        tint = BasCevirColors.OfflineOrange,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
         }
-
-        DualMicDock(
-            leftLanguage = uiState.leftLanguage,
-            rightLanguage = uiState.rightLanguage,
-            phase = uiState.phase,
-            hasMicPermission = hasMicPermission,
-            hapticEnabled = uiState.hapticEnabled,
-            onRequestMicPermission = ::requestMicPermission,
-            onMicPressStart = viewModel::onMicPressStart,
-            onMicEnterPushToTalk = viewModel::markPushToTalkActive,
-            onMicStopAndTranslate = viewModel::stopListeningAndTranslate,
-            onOpenKeyboardInput = { showKeyboardDialog = true }
-        )
     }
 
     pickerSide?.let { side ->
@@ -413,18 +469,46 @@ fun TranslatorScreen(
         )
     }
 
+    if (showPhrasebook) {
+        PhrasebookSheet(
+            favorites = uiState.favorites,
+            strings = strings,
+            onSpeakPhrase = viewModel::speakFavorite,
+            onAddToChat = { viewModel.addPhraseToConversation(it) },
+            onDeleteFavorite = viewModel::deleteFavorite,
+            onDismiss = { showPhrasebook = false }
+        )
+    }
+
+    if (showOcrDialog) {
+        OcrTranslateDialog(
+            ocrManager = ocrManager,
+            leftLanguage = uiState.leftLanguage,
+            rightLanguage = uiState.rightLanguage,
+            strings = strings,
+            onTranslate = { side, text ->
+                viewModel.translateTypedText(side, text)
+                showOcrDialog = false
+            },
+            onDismiss = { showOcrDialog = false }
+        )
+    }
+
     if (showModeSheet) {
         ModeAndPacksSheet(
             uiState = uiState,
+            strings = strings,
             initialTab = modeSheetInitialTab,
             onSelectMode = viewModel::setTranslationMode,
+            onSelectTone = viewModel::setTranslationTone,
+            onSelectAppUiLanguage = viewModel::setAppUiLanguage,
             onToggleAutoSpeak = viewModel::setAutoSpeak,
             onChangeSpeechRate = viewModel::setSpeechRate,
             onSelectVoiceGender = viewModel::setVoiceGender,
             onPreviewVoice = viewModel::previewVoice,
             onSaveApiKey = { key ->
                 viewModel.setGeminiApiKey(key)
-                Toast.makeText(context, "API anahtarı kaydedildi", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, strings.apiKeySaved, Toast.LENGTH_SHORT).show()
             },
             onToggleWifiOnly = viewModel::setWifiOnlyDownload,
             onDownloadModel = { code -> viewModel.downloadOfflineModels(listOf(code)) },
@@ -436,7 +520,7 @@ fun TranslatorScreen(
             onToggleSaveHistory = viewModel::setSaveHistoryEnabled,
             onResetSettings = {
                 viewModel.resetSettingsToDefaults()
-                Toast.makeText(context, "Ayarlar varsayılana sıfırlandı", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, strings.settingsReset, Toast.LENGTH_SHORT).show()
             },
             onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
             onStartUpdate = {
@@ -450,6 +534,7 @@ fun TranslatorScreen(
     if (showUpdateDialog) {
         AppUpdateDialog(
             updateState = uiState.updateState,
+            strings = strings,
             onDownloadOrInstall = viewModel::downloadAndInstallUpdate,
             onOpenInBrowser = { url ->
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -462,11 +547,24 @@ fun TranslatorScreen(
         KeyboardTranslateDialog(
             leftLanguage = uiState.leftLanguage,
             rightLanguage = uiState.rightLanguage,
+            strings = strings,
             onTranslate = { side, text ->
                 viewModel.translateTypedText(side, text)
                 showKeyboardDialog = false
             },
             onDismiss = { showKeyboardDialog = false }
+        )
+    }
+
+    editingMessage?.let { msg ->
+        EditMessageDialog(
+            message = msg,
+            strings = strings,
+            onRetranslate = { newText ->
+                viewModel.editAndRetranslateMessage(msg.id, newText)
+                editingMessage = null
+            },
+            onDismiss = { editingMessage = null }
         )
     }
 
@@ -476,14 +574,14 @@ fun TranslatorScreen(
             containerColor = BasCevirColors.Surface,
             title = {
                 Text(
-                    text = "Sohbeti Temizle?",
+                    text = strings.clearTitle,
                     color = BasCevirColors.TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Ekrandaki ve kayıtlı tüm çeviri geçmişi silinecek.",
+                    text = strings.clearMessage,
                     color = BasCevirColors.TextSecondary
                 )
             },
@@ -498,12 +596,12 @@ fun TranslatorScreen(
                         contentColor = BasCevirColors.OnAccent
                     )
                 ) {
-                    Text("Temizle", fontWeight = FontWeight.Bold)
+                    Text(strings.clear, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("İptal", color = BasCevirColors.TextSecondary)
+                    Text(strings.cancel, color = BasCevirColors.TextSecondary)
                 }
             }
         )
@@ -519,6 +617,60 @@ fun TranslatorScreen(
             onDismiss = { fullscreenMessage = null }
         )
     }
+}
+
+@Composable
+private fun EditMessageDialog(
+    message: TranslationMessage,
+    strings: UiStrings,
+    onRetranslate: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember(message.id) { mutableStateOf(message.originalText) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BasCevirColors.Surface,
+        title = {
+            Text(
+                text = strings.editTitle,
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                minLines = 2,
+                maxLines = 5,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BasCevirColors.LeftSpeakerAccent,
+                    unfocusedBorderColor = BasCevirColors.Border,
+                    focusedTextColor = BasCevirColors.TextPrimary,
+                    unfocusedTextColor = BasCevirColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onRetranslate(text) },
+                enabled = text.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BasCevirColors.LeftSpeakerAccent,
+                    contentColor = BasCevirColors.OnAccent
+                )
+            ) {
+                Text(strings.retranslate, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel, color = BasCevirColors.TextSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -561,7 +713,7 @@ private fun FullscreenTranslationDialog(
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Kapat",
+                        contentDescription = null,
                         tint = BasCevirColors.TextPrimary
                     )
                 }
@@ -583,6 +735,16 @@ private fun FullscreenTranslationDialog(
                     lineHeight = 46.sp,
                     textAlign = TextAlign.Center
                 )
+                if (message.transliteration.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = message.transliteration,
+                        color = accent,
+                        fontSize = 20.sp,
+                        fontStyle = FontStyle.Italic,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 Spacer(modifier = Modifier.height(20.dp))
                 Text(
                     text = message.originalText,
@@ -604,7 +766,7 @@ private fun FullscreenTranslationDialog(
             ) {
                 Icon(
                     imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = "Seslendir",
+                    contentDescription = null,
                     tint = if (isSpeaking) BasCevirColors.OnAccent else accent,
                     modifier = Modifier.size(34.dp)
                 )
@@ -641,7 +803,7 @@ private fun ErrorBanner(
             IconButton(onClick = onDismiss) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Kapat",
+                    contentDescription = null,
                     tint = BasCevirColors.TextSecondary
                 )
             }
@@ -667,6 +829,7 @@ private fun ErrorBanner(
 private fun KeyboardTranslateDialog(
     leftLanguage: SupportedLanguage,
     rightLanguage: SupportedLanguage,
+    strings: UiStrings,
     onTranslate: (SpeakerSide, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -678,7 +841,7 @@ private fun KeyboardTranslateDialog(
         containerColor = BasCevirColors.Surface,
         title = {
             Text(
-                text = "Yazarak Çevir",
+                text = strings.typeTitle,
                 color = BasCevirColors.TextPrimary,
                 fontWeight = FontWeight.Bold
             )
@@ -709,7 +872,7 @@ private fun KeyboardTranslateDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    placeholder = { Text("Çevrilecek cümleyi yazın...") },
+                    placeholder = { Text(strings.typePlaceholder) },
                     minLines = 2,
                     maxLines = 4,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -731,12 +894,12 @@ private fun KeyboardTranslateDialog(
                     contentColor = BasCevirColors.OnAccent
                 )
             ) {
-                Text("Çevir", fontWeight = FontWeight.Bold)
+                Text(strings.translate, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("İptal", color = BasCevirColors.TextSecondary)
+                Text(strings.cancel, color = BasCevirColors.TextSecondary)
             }
         }
     )
@@ -745,6 +908,7 @@ private fun KeyboardTranslateDialog(
 @Composable
 private fun AppUpdateDialog(
     updateState: UpdateCheckState,
+    strings: UiStrings,
     onDownloadOrInstall: () -> Unit,
     onOpenInBrowser: (String) -> Unit,
     onDismiss: () -> Unit
@@ -776,7 +940,7 @@ private fun AppUpdateDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Yeni Sürüm: ${release.tagName}",
+                    text = release.tagName,
                     color = BasCevirColors.TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
@@ -789,7 +953,7 @@ private fun AppUpdateDialog(
             ) {
                 if (sizeMb != null) {
                     Text(
-                        text = "Paket Boyutu: $sizeMb",
+                        text = "APK: $sizeMb",
                         color = BasCevirColors.RightSpeakerAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -808,7 +972,7 @@ private fun AppUpdateDialog(
                 if (updateState is UpdateCheckState.Downloading) {
                     val percent = (updateState.progress * 100).toInt()
                     Text(
-                        text = "İndiriliyor... %$percent",
+                        text = "${strings.downloading} %$percent",
                         color = BasCevirColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -821,15 +985,6 @@ private fun AppUpdateDialog(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp))
-                    )
-                }
-
-                if (updateState is UpdateCheckState.ReadyToInstall) {
-                    Text(
-                        text = "APK indirildi. İlk kez kuruyorsanız Android \"Bilinmeyen uygulamalara izin ver\" ekranını açabilir; izin verdikten sonra tekrar \"Kur\" butonuna dokunun.",
-                        color = BasCevirColors.OnlineGreen,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
                     )
                 }
             }
@@ -845,9 +1000,9 @@ private fun AppUpdateDialog(
             ) {
                 Text(
                     text = when (updateState) {
-                        is UpdateCheckState.Downloading -> "İndiriliyor..."
-                        is UpdateCheckState.ReadyToInstall -> "Kur"
-                        else -> "İndir ve Kur"
+                        is UpdateCheckState.Downloading -> strings.downloading
+                        is UpdateCheckState.ReadyToInstall -> strings.startInstall
+                        else -> strings.downloadAndInstall
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -860,7 +1015,7 @@ private fun AppUpdateDialog(
                 }
                 if (updateState !is UpdateCheckState.Downloading) {
                     TextButton(onClick = onDismiss) {
-                        Text("Sonra", color = BasCevirColors.TextSecondary)
+                        Text(strings.cancel, color = BasCevirColors.TextSecondary)
                     }
                 }
             }

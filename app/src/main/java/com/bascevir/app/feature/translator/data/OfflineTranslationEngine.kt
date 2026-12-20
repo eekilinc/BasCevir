@@ -1,10 +1,12 @@
 package com.bascevir.app.feature.translator.data
 
 import com.bascevir.app.core.model.SupportedLanguage
+import com.bascevir.app.core.model.TransliterationHelper
 import com.bascevir.app.feature.translator.domain.TranslationEngine
 import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateRemoteModel
@@ -63,7 +65,8 @@ class OfflineTranslationEngine : TranslationEngine, OfflineModelManager {
         text: String,
         sourceLanguage: SupportedLanguage,
         targetLanguage: SupportedLanguage,
-        recentContext: List<TranslationMessage>
+        recentContext: List<TranslationMessage>,
+        tone: TranslationTone
     ): Result<TranslationResult> = withContext(Dispatchers.IO) {
         if (sourceLanguage.mlKitCode == targetLanguage.mlKitCode) {
             return@withContext Result.success(
@@ -97,9 +100,14 @@ class OfflineTranslationEngine : TranslationEngine, OfflineModelManager {
             if (translated.isBlank()) {
                 Result.failure(IllegalStateException("Offline çeviri boş sonuç döndürdü."))
             } else {
+                val transliteration = TransliterationHelper.transliterateOffline(
+                    text = translated,
+                    bcp47Tag = targetLanguage.bcp47Tag
+                )
                 Result.success(
                     TranslationResult(
                         translatedText = translated,
+                        transliteration = transliteration,
                         source = TranslationSource.OFFLINE
                     )
                 )

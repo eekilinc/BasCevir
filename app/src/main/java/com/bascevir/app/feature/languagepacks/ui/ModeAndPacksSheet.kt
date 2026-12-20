@@ -71,6 +71,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bascevir.app.BuildConfig
+import com.bascevir.app.core.i18n.AppUiLanguage
+import com.bascevir.app.core.i18n.UiStrings
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.theme.BasCevirColors
@@ -79,6 +81,7 @@ import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.feature.translator.domain.AppThemeMode
 import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.TranslationMode
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import com.bascevir.app.feature.translator.domain.TranslatorUiState
 import com.bascevir.app.feature.translator.domain.VoiceGender
 import kotlin.math.abs
@@ -88,8 +91,11 @@ import kotlin.math.roundToInt
 @Composable
 fun ModeAndPacksSheet(
     uiState: TranslatorUiState,
+    strings: UiStrings,
     initialTab: Int = 0,
     onSelectMode: (TranslationMode) -> Unit,
+    onSelectTone: (TranslationTone) -> Unit,
+    onSelectAppUiLanguage: (AppUiLanguage) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onChangeSpeechRate: (Float) -> Unit,
     onSelectVoiceGender: (VoiceGender) -> Unit,
@@ -129,17 +135,17 @@ fun ModeAndPacksSheet(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Ses & Mod", maxLines = 1, fontSize = 13.sp) }
+                    text = { Text(strings.tabVoiceMode, maxLines = 1, fontSize = 13.sp) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Paketler", maxLines = 1, fontSize = 13.sp) }
+                    text = { Text(strings.tabPacks, maxLines = 1, fontSize = 13.sp) }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("Genel & Hakkında", maxLines = 1, fontSize = 13.sp) }
+                    text = { Text(strings.tabGeneralAbout, maxLines = 1, fontSize = 13.sp) }
                 )
             }
 
@@ -148,7 +154,9 @@ fun ModeAndPacksSheet(
             when (selectedTab) {
                 0 -> ModeAndSettingsTab(
                     uiState = uiState,
+                    strings = strings,
                     onSelectMode = onSelectMode,
+                    onSelectTone = onSelectTone,
                     onToggleAutoSpeak = onToggleAutoSpeak,
                     onChangeSpeechRate = onChangeSpeechRate,
                     onSelectVoiceGender = onSelectVoiceGender,
@@ -158,6 +166,7 @@ fun ModeAndPacksSheet(
 
                 1 -> OfflinePacksTab(
                     uiState = uiState,
+                    strings = strings,
                     onToggleWifiOnly = onToggleWifiOnly,
                     onDownloadModel = onDownloadModel,
                     onDeleteModel = onDeleteModel
@@ -165,6 +174,8 @@ fun ModeAndPacksSheet(
 
                 else -> GeneralAndAboutTab(
                     uiState = uiState,
+                    strings = strings,
+                    onSelectAppUiLanguage = onSelectAppUiLanguage,
                     onSelectThemeMode = onSelectThemeMode,
                     onSelectFontScale = onSelectFontScale,
                     onToggleHaptic = onToggleHaptic,
@@ -182,7 +193,9 @@ fun ModeAndPacksSheet(
 @Composable
 private fun ModeAndSettingsTab(
     uiState: TranslatorUiState,
+    strings: UiStrings,
     onSelectMode: (TranslationMode) -> Unit,
+    onSelectTone: (TranslationTone) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onChangeSpeechRate: (Float) -> Unit,
     onSelectVoiceGender: (VoiceGender) -> Unit,
@@ -200,43 +213,101 @@ private fun ModeAndSettingsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Çeviri Çalışma Modu",
+            text = strings.translationModeTitle,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = BasCevirColors.TextPrimary
         )
 
         ModeOptionRow(
-            title = "Otomatik (Hibrit)",
-            subtitle = "İnternet ve API anahtarı varsa Online AI, yoksa anında Offline ML Kit kullanır.",
+            title = if (uiState.appUiLanguage == AppUiLanguage.TR) "Otomatik (Hibrit)" else "Auto (Hybrid)",
+            subtitle = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                "İnternet ve API anahtarı varsa Online AI, yoksa anında Offline ML Kit kullanır."
+            } else {
+                "Uses Online AI when connected with an API key; falls back to Offline ML Kit."
+            },
             selected = uiState.translationMode == TranslationMode.AUTO,
             onClick = { onSelectMode(TranslationMode.AUTO) }
         )
         ModeOptionRow(
-            title = "Sadece Online (Gemini AI)",
-            subtitle = "Doğal konuşma dili ve deyimler için en yüksek kalite (internet gerekir).",
+            title = if (uiState.appUiLanguage == AppUiLanguage.TR) "Sadece Online (Gemini AI)" else "Online Only (Gemini AI)",
+            subtitle = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                "Doğal konuşma dili ve deyimler için en yüksek kalite (internet gerekir)."
+            } else {
+                "Highest quality for natural speech, idioms, and Pinyin/transliteration."
+            },
             selected = uiState.translationMode == TranslationMode.ONLINE_ONLY,
             onClick = { onSelectMode(TranslationMode.ONLINE_ONLY) }
         )
         ModeOptionRow(
-            title = "Sadece Offline (İnternetsiz)",
-            subtitle = "Tamamen cihaz içinde çalışır; indirilen dil paketlerini kullanır.",
+            title = if (uiState.appUiLanguage == AppUiLanguage.TR) "Sadece Offline (İnternetsiz)" else "Offline Only",
+            subtitle = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                "Tamamen cihaz içinde çalışır; indirilen dil paketlerini kullanır."
+            } else {
+                "Runs fully on-device using downloaded ML Kit language packs."
+            },
             selected = uiState.translationMode == TranslationMode.OFFLINE_ONLY,
             onClick = { onSelectMode(TranslationMode.OFFLINE_ONLY) }
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        // Ceviri Tonu (Samimi / Dogal / Resmi)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = strings.toneTitle,
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val tones = listOf(
+                    TranslationTone.CASUAL to strings.toneCasual,
+                    TranslationTone.NORMAL to strings.toneNormal,
+                    TranslationTone.FORMAL to strings.toneFormal
+                )
+                tones.forEach { (tone, label) ->
+                    val selected = uiState.translationTone == tone
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectTone(tone) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = BasCevirColors.LeftSpeakerAccent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
 
         Text(
-            text = "Seslendirme Ayarları",
+            text = strings.voiceSettingsTitle,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = BasCevirColors.TextPrimary
         )
 
         SettingSwitchRow(
-            title = "Otomatik Seslendirme",
-            subtitle = "Çeviri tamamlanınca hedef dilde hemen oku",
+            title = strings.autoSpeakTitle,
+            subtitle = strings.autoSpeakSub,
             checked = uiState.autoSpeak,
             onCheckedChange = onToggleAutoSpeak,
             checkedTrackColor = BasCevirColors.LeftSpeakerAccent
@@ -256,7 +327,7 @@ private fun ModeAndSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Ses Seçimi (Kadın / Erkek)",
+                    text = strings.voiceGenderTitle,
                     color = BasCevirColors.TextPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp
@@ -274,7 +345,7 @@ private fun ModeAndSettingsTab(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Sesi Dene",
+                        text = strings.previewVoice,
                         color = BasCevirColors.RightSpeakerAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -287,9 +358,9 @@ private fun ModeAndSettingsTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val options = listOf(
-                    VoiceGender.DEFAULT to "Varsayılan",
-                    VoiceGender.FEMALE to "Kadın",
-                    VoiceGender.MALE to "Erkek"
+                    VoiceGender.DEFAULT to strings.voiceDefault,
+                    VoiceGender.FEMALE to strings.voiceFemale,
+                    VoiceGender.MALE to strings.voiceMale
                 )
                 options.forEach { (gender, label) ->
                     val selected = uiState.voiceGender == gender
@@ -299,7 +370,8 @@ private fun ModeAndSettingsTab(
                         label = {
                             Text(
                                 text = label,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
+                                maxLines = 1,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                             )
                         },
@@ -311,12 +383,6 @@ private fun ModeAndSettingsTab(
                     )
                 }
             }
-            Text(
-                text = "Cihazdaki yüklü seslere göre seçer; tek ses varsa doğal ton uyarlaması uygular.",
-                color = BasCevirColors.TextSecondary,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(top = 4.dp)
-            )
         }
 
         // Konusma Hizi (0.50x - 1.50x + Hizli On Ayarlar)
@@ -329,10 +395,10 @@ private fun ModeAndSettingsTab(
         ) {
             val formattedRate = ((uiState.speechRate * 100).roundToInt() / 100f)
             val rateLabel = when {
-                formattedRate <= 0.65f -> "Çok Yavaş"
-                formattedRate <= 0.85f -> "Yavaş"
-                formattedRate <= 1.10f -> "Normal"
-                else -> "Hızlı"
+                formattedRate <= 0.65f -> strings.rateVerySlow
+                formattedRate <= 0.85f -> strings.rateSlow
+                formattedRate <= 1.10f -> strings.rateNormal
+                else -> strings.rateFast
             }
 
             Row(
@@ -341,7 +407,7 @@ private fun ModeAndSettingsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Seslendirme Hızı",
+                    text = strings.speechRateTitle,
                     color = BasCevirColors.TextPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp
@@ -373,10 +439,10 @@ private fun ModeAndSettingsTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val presets = listOf(
-                    0.60f to "Çok Yavaş",
-                    0.80f to "Yavaş",
-                    1.00f to "Normal",
-                    1.25f to "Hızlı"
+                    0.60f to strings.rateVerySlow,
+                    0.80f to strings.rateSlow,
+                    1.00f to strings.rateNormal,
+                    1.25f to strings.rateFast
                 )
                 presets.forEach { (rate, label) ->
                     val isPresetActive = abs(uiState.speechRate - rate) < 0.03f
@@ -409,16 +475,21 @@ private fun ModeAndSettingsTab(
                 .padding(14.dp)
         ) {
             Text(
-                text = "Gemini API Anahtarı (Online AI için)",
+                text = strings.apiKeyTitle,
                 color = BasCevirColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp
             )
             Text(
                 text = if (uiState.hasEffectiveOnlineKey) {
-                    "Aktif anahtar tanımlı. Online mod hazır."
+                    if (uiState.appUiLanguage == AppUiLanguage.TR) "Aktif anahtar tanımlı. Online mod hazır."
+                    else "API key active. Online AI mode is ready."
                 } else {
-                    "Boş bırakılırsa Hibrit mod otomatik olarak Offline ML Kit paketlerini kullanır."
+                    if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                        "Boş bırakılırsa Hibrit mod otomatik olarak Offline ML Kit paketlerini kullanır."
+                    } else {
+                        "If left empty, Hybrid mode automatically uses Offline ML Kit packs."
+                    }
                 },
                 color = BasCevirColors.TextSecondary,
                 fontSize = 12.sp
@@ -438,7 +509,7 @@ private fun ModeAndSettingsTab(
                     IconButton(onClick = { showApiKey = !showApiKey }) {
                         Icon(
                             imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = "Göster/Gizle"
+                            contentDescription = null
                         )
                     }
                 },
@@ -459,7 +530,7 @@ private fun ModeAndSettingsTab(
                 ),
                 modifier = Modifier.align(Alignment.End)
             ) {
-                Text("Kaydet", fontWeight = FontWeight.Bold)
+                Text(strings.save, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -468,6 +539,8 @@ private fun ModeAndSettingsTab(
 @Composable
 private fun GeneralAndAboutTab(
     uiState: TranslatorUiState,
+    strings: UiStrings,
+    onSelectAppUiLanguage: (AppUiLanguage) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onSelectFontScale: (FontScaleOption) -> Unit,
     onToggleHaptic: (Boolean) -> Unit,
@@ -488,11 +561,52 @@ private fun GeneralAndAboutTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Görünüm & Genel Ayarlar",
+            text = strings.generalTitle,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = BasCevirColors.TextPrimary
         )
+
+        // Uygulama Arayuz Dili (Turkce / English)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = strings.appLanguageTitle,
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppUiLanguage.entries.forEach { lang ->
+                    val selected = uiState.appUiLanguage == lang
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectAppUiLanguage(lang) },
+                        label = {
+                            Text(
+                                text = lang.label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BasCevirColors.RightSpeakerAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = BasCevirColors.RightSpeakerAccent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
 
         // Tema secimi (Sistem / Koyu / Acik)
         Column(
@@ -503,7 +617,7 @@ private fun GeneralAndAboutTab(
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Text(
-                text = "Uygulama Teması",
+                text = strings.themeTitle,
                 color = BasCevirColors.TextPrimary,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp
@@ -514,9 +628,9 @@ private fun GeneralAndAboutTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val themeOptions = listOf(
-                    AppThemeMode.SYSTEM to "Sistem",
-                    AppThemeMode.DARK to "Koyu",
-                    AppThemeMode.LIGHT to "Açık"
+                    AppThemeMode.SYSTEM to strings.themeSystem,
+                    AppThemeMode.DARK to strings.themeDark,
+                    AppThemeMode.LIGHT to strings.themeLight
                 )
                 themeOptions.forEach { (mode, label) ->
                     val selected = uiState.themeMode == mode
@@ -540,7 +654,7 @@ private fun GeneralAndAboutTab(
             }
         }
 
-        // Yazi Boyutu secimi (Kucuk / Normal / Buyuk)
+        // Yazi Boyutu secimi
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -549,7 +663,7 @@ private fun GeneralAndAboutTab(
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Text(
-                text = "Çeviri Yazı Boyutu",
+                text = strings.fontSizeTitle,
                 color = BasCevirColors.TextPrimary,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp
@@ -559,14 +673,19 @@ private fun GeneralAndAboutTab(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FontScaleOption.entries.forEach { option ->
+                val sizeOptions = listOf(
+                    FontScaleOption.SMALL to strings.fontSmall,
+                    FontScaleOption.NORMAL to strings.fontNormal,
+                    FontScaleOption.LARGE to strings.fontLarge
+                )
+                sizeOptions.forEach { (option, label) ->
                     val selected = uiState.fontScale == option
                     FilterChip(
                         selected = selected,
                         onClick = { onSelectFontScale(option) },
                         label = {
                             Text(
-                                text = option.label,
+                                text = label,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                             )
@@ -582,24 +701,24 @@ private fun GeneralAndAboutTab(
         }
 
         SettingSwitchRow(
-            title = "Titreşim (Dokunsal Geri Bildirim)",
-            subtitle = "Mikrofona basarken ve bırakırken hafif titreşim ver",
+            title = strings.hapticTitle,
+            subtitle = strings.hapticSub,
             checked = uiState.hapticEnabled,
             onCheckedChange = onToggleHaptic,
             checkedTrackColor = BasCevirColors.RightSpeakerAccent
         )
 
         SettingSwitchRow(
-            title = "Konuşurken Ekranı Açık Tut",
-            subtitle = "Dinleme ve seslendirme sırasında ekranın kararmasını önler",
+            title = strings.keepScreenOnTitle,
+            subtitle = strings.keepScreenOnSub,
             checked = uiState.keepScreenOnEnabled,
             onCheckedChange = onToggleKeepScreenOn,
             checkedTrackColor = BasCevirColors.RightSpeakerAccent
         )
 
         SettingSwitchRow(
-            title = "Sohbet Geçmişini Kaydet",
-            subtitle = "Uygulama kapansa bile son 200 çeviri cihazda saklanır",
+            title = strings.saveHistoryTitle,
+            subtitle = strings.saveHistorySub,
             checked = uiState.saveHistoryEnabled,
             onCheckedChange = onToggleSaveHistory,
             checkedTrackColor = BasCevirColors.OnlineGreen
@@ -618,7 +737,7 @@ private fun GeneralAndAboutTab(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Ayarları Varsayılana Sıfırla",
+                text = strings.resetSettings,
                 color = BasCevirColors.TextSecondary,
                 fontSize = 13.sp
             )
@@ -628,9 +747,8 @@ private fun GeneralAndAboutTab(
         HorizontalDivider(color = BasCevirColors.Border)
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Hakkinda (About) Bolumu
         Text(
-            text = "Hakkında",
+            text = strings.aboutTitle,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = BasCevirColors.TextPrimary
@@ -650,13 +768,13 @@ private fun GeneralAndAboutTab(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "BasÇevir",
+                        text = strings.appName,
                         color = BasCevirColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
                     )
                     Text(
-                        text = "Sürüm v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                         color = BasCevirColors.RightSpeakerAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -665,7 +783,11 @@ private fun GeneralAndAboutTab(
             }
 
             Text(
-                text = "İki farklı dil konuşan kişinin tek telefon üzerinden anlık, çift yönlü, Online AI ve Offline ML Kit destekli sesli iletişim kurması için geliştirilmiş açık kaynak çeviri uygulaması.",
+                text = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                    "İki farklı dil konuşan kişinin tek telefon üzerinden anlık, çift yönlü, Online AI ve Offline ML Kit destekli sesli ve kameralı iletişim kurması için geliştirilmiş açık kaynak çeviri uygulaması."
+                } else {
+                    "Open-source real-time bidirectional voice & camera translator powered by Online Gemini AI and Offline Google ML Kit."
+                },
                 color = BasCevirColors.TextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
@@ -673,20 +795,19 @@ private fun GeneralAndAboutTab(
 
             HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
 
-            AboutInfoRow(label = "Geliştirici", value = "eekilinc")
-            AboutInfoRow(label = "Çeviri Motorları", value = "Google ML Kit (Offline) · Gemini AI")
-            AboutInfoRow(label = "Teknoloji", value = "Kotlin · Jetpack Compose · Material 3")
+            AboutInfoRow(label = "Developer", value = "eekilinc")
+            AboutInfoRow(label = "Engines", value = "ML Kit OCR & Translate · Gemini AI")
+            AboutInfoRow(label = "Stack", value = "Kotlin · Jetpack Compose · M3")
 
             HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
 
-            // Uygulama Ici Guncelleme Kart Satiri
             val updateStatusText = when (val st = uiState.updateState) {
-                is UpdateCheckState.Idle -> "GitHub Releases üzerinden kontrol et"
-                is UpdateCheckState.Checking -> "Yeni sürüm kontrol ediliyor..."
-                is UpdateCheckState.UpToDate -> "En güncel sürümü kullanıyorsunuz (v${st.currentVersion})"
-                is UpdateCheckState.Available -> "Yeni sürüm bulundu: ${st.release.tagName}"
-                is UpdateCheckState.Downloading -> "İndiriliyor: %${(st.progress * 100).toInt()}"
-                is UpdateCheckState.ReadyToInstall -> "${st.release.tagName} indirildi · Kuruluma hazır"
+                is UpdateCheckState.Idle -> "GitHub Releases"
+                is UpdateCheckState.Checking -> strings.checkingUpdates
+                is UpdateCheckState.UpToDate -> "v${st.currentVersion} ✓"
+                is UpdateCheckState.Available -> "${st.release.tagName}"
+                is UpdateCheckState.Downloading -> "%${(st.progress * 100).toInt()}"
+                is UpdateCheckState.ReadyToInstall -> "${st.release.tagName} ✓"
                 is UpdateCheckState.Error -> st.message
             }
             val canInstallOrUpdate = uiState.updateState is UpdateCheckState.Available ||
@@ -715,11 +836,11 @@ private fun GeneralAndAboutTab(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when (uiState.updateState) {
-                        is UpdateCheckState.Checking -> "Kontrol Ediliyor..."
-                        is UpdateCheckState.Available -> "Güncellemeyi İndir & Kur"
-                        is UpdateCheckState.Downloading -> "İndiriliyor..."
-                        is UpdateCheckState.ReadyToInstall -> "Kurulumu Başlat"
-                        else -> "Güncellemeleri Denetle"
+                        is UpdateCheckState.Checking -> strings.checkingUpdates
+                        is UpdateCheckState.Available -> strings.downloadAndInstall
+                        is UpdateCheckState.Downloading -> strings.downloading
+                        is UpdateCheckState.ReadyToInstall -> strings.startInstall
+                        else -> strings.checkUpdates
                     },
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
@@ -733,23 +854,6 @@ private fun GeneralAndAboutTab(
                     BasCevirColors.TextSecondary
                 },
                 fontSize = 11.sp
-            )
-
-            HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
-
-            Text(
-                text = "Hızlı İpuçları",
-                color = BasCevirColors.TextPrimary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
-            )
-            Text(
-                text = "• Kısa dokunuşla mikrofonu aç/kapat, basılı tutunca bırakana kadar konuş.\n" +
-                    "• Çeviri metnine veya tam ekran ikonuna dokunarak karşı tarafa dev puntoyla göster.\n" +
-                    "• Üst soldaki döndürme ikonuyla masada Yüz Yüze (180°) modu açabilirsin.",
-                color = BasCevirColors.TextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
             )
 
             OutlinedButton(
@@ -786,14 +890,14 @@ private fun GeneralAndAboutTab(
             containerColor = BasCevirColors.Surface,
             title = {
                 Text(
-                    text = "Ayarları Sıfırla?",
+                    text = strings.resetConfirmTitle,
                     color = BasCevirColors.TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Tema, ses hızı, ses seçimi ve genel tercihler varsayılan değerlere döner (kayıtlı API anahtarınız korunur).",
+                    text = strings.resetConfirmMessage,
                     color = BasCevirColors.TextSecondary
                 )
             },
@@ -808,12 +912,12 @@ private fun GeneralAndAboutTab(
                         contentColor = BasCevirColors.OnAccent
                     )
                 ) {
-                    Text("Sıfırla", fontWeight = FontWeight.Bold)
+                    Text(strings.resetButton, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) {
-                    Text("İptal", color = BasCevirColors.TextSecondary)
+                    Text(strings.cancel, color = BasCevirColors.TextSecondary)
                 }
             }
         )
@@ -925,7 +1029,7 @@ private fun ModeOptionRow(
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = "Seçili",
+                contentDescription = null,
                 tint = BasCevirColors.RightSpeakerAccent,
                 modifier = Modifier.size(22.dp)
             )
@@ -936,6 +1040,7 @@ private fun ModeOptionRow(
 @Composable
 private fun OfflinePacksTab(
     uiState: TranslatorUiState,
+    strings: UiStrings,
     onToggleWifiOnly: (Boolean) -> Unit,
     onDownloadModel: (String) -> Unit,
     onDeleteModel: (String) -> Unit
@@ -954,11 +1059,11 @@ private fun OfflinePacksTab(
             .padding(horizontal = 16.dp)
     ) {
         SettingSwitchRow(
-            title = "Yalnızca Wi-Fi ile indir",
-            subtitle = if (uiState.wifiOnlyDownload) {
-                "Her paket ~30 MB · Mobil veriyle indirmek için kapatın"
+            title = strings.wifiOnlyTitle,
+            subtitle = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                "~30 MB / paket"
             } else {
-                "Mobil veri ve Wi-Fi üzerinden indirilebilir (~30 MB)"
+                "~30 MB per pack"
             },
             checked = uiState.wifiOnlyDownload,
             onCheckedChange = onToggleWifiOnly,
@@ -996,16 +1101,16 @@ private fun OfflinePacksTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isActivePair) "${lang.displayName} (Seçili)" else lang.displayName,
+                            text = if (isActivePair) "${lang.displayName} ★" else lang.displayName,
                             color = BasCevirColors.TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                         Text(
                             text = when {
-                                isDownloading -> "İndiriliyor..."
-                                isDownloaded -> "Offline hazır · ~30 MB"
-                                else -> "İndirilmedi · ~30 MB"
+                                isDownloading -> strings.downloading
+                                isDownloaded -> "Offline ✓ · ~30 MB"
+                                else -> "~30 MB"
                             },
                             color = if (isDownloaded) BasCevirColors.OnlineGreen else BasCevirColors.TextSecondary,
                             fontSize = 12.sp
@@ -1025,7 +1130,7 @@ private fun OfflinePacksTab(
                             IconButton(onClick = { onDeleteModel(lang.mlKitCode) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Paketi Sil",
+                                    contentDescription = strings.delete,
                                     tint = BasCevirColors.ErrorRed
                                 )
                             }
@@ -1035,7 +1140,7 @@ private fun OfflinePacksTab(
                             IconButton(onClick = { onDownloadModel(lang.mlKitCode) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Download,
-                                    contentDescription = "Paketi İndir",
+                                    contentDescription = "Download",
                                     tint = BasCevirColors.RightSpeakerAccent
                                 )
                             }
@@ -1047,7 +1152,11 @@ private fun OfflinePacksTab(
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "İpucu: İnternetsiz ses tanıma için telefonun Ayarlar → Google Sesle Yazma → Çevrimdışı konuşma tanıma bölümünden de ilgili dilleri indirmeniz önerilir.",
+            text = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                "İpucu: İnternetsiz ses tanıma için telefonun Ayarlar → Google Sesle Yazma → Çevrimdışı konuşma tanıma bölümünden de ilgili dilleri indirmeniz önerilir."
+            } else {
+                "Tip: For offline speech-to-text, also download offline voice packs in Android Settings → Google Voice Typing."
+            },
             color = BasCevirColors.TextSecondary,
             fontSize = 11.sp,
             lineHeight = 16.sp

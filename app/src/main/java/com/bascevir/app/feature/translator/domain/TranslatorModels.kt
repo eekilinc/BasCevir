@@ -1,5 +1,6 @@
 package com.bascevir.app.feature.translator.domain
 
+import com.bascevir.app.core.i18n.AppUiLanguage
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.update.UpdateCheckState
@@ -23,6 +24,24 @@ enum class TranslationMode {
 enum class TranslationSource {
     ONLINE,
     OFFLINE
+}
+
+enum class TranslationTone(val trLabel: String, val enLabel: String, val promptInstruction: String) {
+    CASUAL(
+        "Samimi",
+        "Casual",
+        "Use a warm, friendly, informal everyday tone."
+    ),
+    NORMAL(
+        "Doğal",
+        "Natural",
+        "Preserve natural conversational tone, idioms, and intent."
+    ),
+    FORMAL(
+        "Resmi",
+        "Formal",
+        "Use a polite, respectful, formal tone suitable for business or strangers."
+    )
 }
 
 enum class VoiceGender {
@@ -50,8 +69,21 @@ data class TranslationMessage(
     val targetLanguage: SupportedLanguage,
     val originalText: String,
     val translatedText: String,
+    val transliteration: String = "",
     val translationSource: TranslationSource,
-    val timestampMillis: Long
+    val timestampMillis: Long,
+    val isFavorite: Boolean = false
+)
+
+data class FavoritePhrase(
+    val id: String,
+    val category: String,
+    val sourceLanguageId: String,
+    val targetLanguageId: String,
+    val originalText: String,
+    val translatedText: String,
+    val transliteration: String = "",
+    val isBuiltIn: Boolean = false
 )
 
 sealed interface SessionPhase {
@@ -79,6 +111,8 @@ data class TranslatorUiState(
     val leftLanguage: SupportedLanguage = SupportedLanguages.Turkish,
     val rightLanguage: SupportedLanguage = SupportedLanguages.EnglishUS,
     val translationMode: TranslationMode = TranslationMode.AUTO,
+    val translationTone: TranslationTone = TranslationTone.NORMAL,
+    val appUiLanguage: AppUiLanguage = AppUiLanguage.TR,
     val isOnline: Boolean = true,
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
@@ -89,12 +123,14 @@ data class TranslatorUiState(
     val keepScreenOnEnabled: Boolean = true,
     val saveHistoryEnabled: Boolean = true,
     val faceToFaceMode: Boolean = false,
+    val handsFreeMode: Boolean = false,
     val wifiOnlyDownload: Boolean = true,
     val geminiApiKey: String = "",
     val hasEffectiveOnlineKey: Boolean = false,
     val downloadedMlKitCodes: Set<String> = emptySet(),
     val downloadingMlKitCodes: Set<String> = emptySet(),
     val messages: List<TranslationMessage> = emptyList(),
+    val favorites: List<FavoritePhrase> = emptyList(),
     val phase: SessionPhase = SessionPhase.Idle,
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
     val updateBannerDismissed: Boolean = false
@@ -102,7 +138,8 @@ data class TranslatorUiState(
 
 data class TranslationResult(
     val translatedText: String,
-    val source: TranslationSource
+    val source: TranslationSource,
+    val transliteration: String = ""
 )
 
 interface TranslationEngine {
@@ -110,6 +147,7 @@ interface TranslationEngine {
         text: String,
         sourceLanguage: SupportedLanguage,
         targetLanguage: SupportedLanguage,
-        recentContext: List<TranslationMessage> = emptyList()
+        recentContext: List<TranslationMessage> = emptyList(),
+        tone: TranslationTone = TranslationTone.NORMAL
     ): Result<TranslationResult>
 }

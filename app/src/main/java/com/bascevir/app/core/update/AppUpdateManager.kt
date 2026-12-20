@@ -3,6 +3,7 @@ package com.bascevir.app.core.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -217,20 +218,27 @@ class GitHubAppUpdateManager(
             "https://github.com/$repoOwner/$repoName/releases/latest"
         )
 
-        var apkUrl: String? = null
-        var apkSize = 0L
+        val apkAssets = mutableListOf<Triple<String, String, Long>>()
         val assets = root.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
                 val name = asset.optString("name", "")
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
-                    apkSize = asset.optLong("size", 0L)
-                    break
+                val downloadUrl = asset.optString("browser_download_url", "")
+                val size = asset.optLong("size", 0L)
+                if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotBlank()) {
+                    apkAssets.add(Triple(name, downloadUrl, size))
                 }
             }
         }
+
+        // Cihazin ABI'sine uygun en kucuk APK'yi sec (bulunamazsa universal/ilk APK)
+        val deviceAbis = Build.SUPPORTED_ABIS?.toList().orEmpty()
+        val chosen = apkAssets.firstOrNull { (name, _, _) ->
+            deviceAbis.any { abi -> name.contains(abi, ignoreCase = true) }
+        } ?: apkAssets.firstOrNull { (name, _, _) ->
+            name.contains("universal", ignoreCase = true)
+        } ?: apkAssets.firstOrNull()
 
         return ReleaseInfo(
             tagName = tagName,
@@ -238,8 +246,8 @@ class GitHubAppUpdateManager(
             title = title,
             releaseNotes = notes,
             htmlUrl = htmlUrl,
-            apkDownloadUrl = apkUrl,
-            apkSizeBytes = apkSize
+            apkDownloadUrl = chosen?.second,
+            apkSizeBytes = chosen?.third ?: 0L
         )
     }
 }

@@ -8,10 +8,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.bascevir.app.core.i18n.AppUiLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.feature.translator.domain.AppThemeMode
 import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.TranslationMode
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import com.bascevir.app.feature.translator.domain.VoiceGender
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -24,6 +26,8 @@ data class UserPreferences(
     val leftLanguageId: String = SupportedLanguages.Turkish.id,
     val rightLanguageId: String = SupportedLanguages.EnglishUS.id,
     val translationMode: TranslationMode = TranslationMode.AUTO,
+    val translationTone: TranslationTone = TranslationTone.NORMAL,
+    val appUiLanguage: AppUiLanguage = AppUiLanguage.TR,
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.0f,
     val voiceGender: VoiceGender = VoiceGender.DEFAULT,
@@ -42,6 +46,8 @@ interface UserPreferencesStore {
     suspend fun setRightLanguage(id: String)
     suspend fun setLanguagePair(leftId: String, rightId: String)
     suspend fun setTranslationMode(mode: TranslationMode)
+    suspend fun setTranslationTone(tone: TranslationTone)
+    suspend fun setAppUiLanguage(language: AppUiLanguage)
     suspend fun setAutoSpeak(enabled: Boolean)
     suspend fun setSpeechRate(rate: Float)
     suspend fun setVoiceGender(gender: VoiceGender)
@@ -63,6 +69,8 @@ class UserPreferencesRepository(
         val LEFT_LANGUAGE_ID = stringPreferencesKey("left_language_id")
         val RIGHT_LANGUAGE_ID = stringPreferencesKey("right_language_id")
         val TRANSLATION_MODE = stringPreferencesKey("translation_mode")
+        val TRANSLATION_TONE = stringPreferencesKey("translation_tone")
+        val APP_UI_LANGUAGE = stringPreferencesKey("app_ui_language")
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
@@ -81,6 +89,14 @@ class UserPreferencesRepository(
             val parsedMode = runCatching { TranslationMode.valueOf(modeName) }
                 .getOrDefault(TranslationMode.AUTO)
 
+            val toneName = prefs[Keys.TRANSLATION_TONE] ?: TranslationTone.NORMAL.name
+            val parsedTone = runCatching { TranslationTone.valueOf(toneName) }
+                .getOrDefault(TranslationTone.NORMAL)
+
+            val uiLangName = prefs[Keys.APP_UI_LANGUAGE] ?: AppUiLanguage.TR.name
+            val parsedUiLang = runCatching { AppUiLanguage.valueOf(uiLangName) }
+                .getOrDefault(AppUiLanguage.TR)
+
             val genderName = prefs[Keys.VOICE_GENDER] ?: VoiceGender.DEFAULT.name
             val parsedGender = runCatching { VoiceGender.valueOf(genderName) }
                 .getOrDefault(VoiceGender.DEFAULT)
@@ -97,6 +113,8 @@ class UserPreferencesRepository(
                 leftLanguageId = prefs[Keys.LEFT_LANGUAGE_ID] ?: SupportedLanguages.Turkish.id,
                 rightLanguageId = prefs[Keys.RIGHT_LANGUAGE_ID] ?: SupportedLanguages.EnglishUS.id,
                 translationMode = parsedMode,
+                translationTone = parsedTone,
+                appUiLanguage = parsedUiLang,
                 autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
                 speechRate = (prefs[Keys.SPEECH_RATE] ?: 1.0f).coerceIn(0.50f, 1.50f),
                 voiceGender = parsedGender,
@@ -127,6 +145,14 @@ class UserPreferencesRepository(
 
     override suspend fun setTranslationMode(mode: TranslationMode) {
         context.userPreferencesDataStore.edit { it[Keys.TRANSLATION_MODE] = mode.name }
+    }
+
+    override suspend fun setTranslationTone(tone: TranslationTone) {
+        context.userPreferencesDataStore.edit { it[Keys.TRANSLATION_TONE] = tone.name }
+    }
+
+    override suspend fun setAppUiLanguage(language: AppUiLanguage) {
+        context.userPreferencesDataStore.edit { it[Keys.APP_UI_LANGUAGE] = language.name }
     }
 
     override suspend fun setAutoSpeak(enabled: Boolean) {
@@ -171,7 +197,6 @@ class UserPreferencesRepository(
 
     override suspend fun resetToDefaults() {
         context.userPreferencesDataStore.edit { prefs ->
-            // Kullanicinin girdigi Gemini API anahtarini koruyup diger ayarlari sifirla
             val savedKey = prefs[Keys.GEMINI_API_KEY]
             prefs.clear()
             if (!savedKey.isNullOrBlank()) {

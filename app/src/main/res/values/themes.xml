@@ -4,4 +4,10 @@
         <item name="android:statusBarColor">#0D0F14</item>
         <item name="android:navigationBarColor">#0D0F14</item>
     </style>
+
+    <style name="Theme.BasCevir.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0D0F14</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.BasCevir</item>
+    </style>
 </resources>

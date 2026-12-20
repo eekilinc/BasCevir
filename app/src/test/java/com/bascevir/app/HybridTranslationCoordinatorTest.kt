@@ -9,6 +9,7 @@ import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,7 +27,8 @@ class HybridTranslationCoordinatorTest {
             text: String,
             sourceLanguage: SupportedLanguage,
             targetLanguage: SupportedLanguage,
-            recentContext: List<TranslationMessage>
+            recentContext: List<TranslationMessage>,
+            tone: TranslationTone
         ): Result<TranslationResult> {
             callCount++
             return result

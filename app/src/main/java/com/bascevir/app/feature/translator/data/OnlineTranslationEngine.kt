@@ -1,10 +1,12 @@
 package com.bascevir.app.feature.translator.data
 
 import com.bascevir.app.core.model.SupportedLanguage
+import com.bascevir.app.core.model.TransliterationHelper
 import com.bascevir.app.feature.translator.domain.TranslationEngine
 import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,7 +35,8 @@ class OnlineTranslationEngine(
         text: String,
         sourceLanguage: SupportedLanguage,
         targetLanguage: SupportedLanguage,
-        recentContext: List<TranslationMessage>
+        recentContext: List<TranslationMessage>,
+        tone: TranslationTone
     ): Result<TranslationResult> = withContext(Dispatchers.IO) {
         val apiKey = apiKeyProvider().trim()
         if (apiKey.isBlank()) {
@@ -50,13 +53,20 @@ class OnlineTranslationEngine(
             )
         }
 
+        val needsRomanization = TransliterationHelper.needsTransliteration(targetLanguage.bcp47Tag)
+
         val prompt = buildString {
             append("You are a real-time spoken conversation translator. ")
             append("Translate the user's spoken phrase from ")
             append("${sourceLanguage.displayName} (${sourceLanguage.bcp47Tag}) ")
             append("to ${targetLanguage.displayName} (${targetLanguage.bcp47Tag}). ")
-            append("Preserve natural conversational tone, idioms, and intent. ")
-            append("Output ONLY the translated text with no quotes, explanations, or markdown.\n")
+            append(tone.promptInstruction).append(' ')
+            if (needsRomanization) {
+                append("Also provide the Latin phonetic pronunciation/transliteration (e.g. Pinyin with tone marks for Chinese, Romaji for Japanese, Revised Romanization for Korean, Latin pronunciation for Arabic/Russian). ")
+                append("Return ONLY valid JSON: {\"translation\":\"...\",\"transliteration\":\"...\"}\n")
+            } else {
+                append("Output ONLY the translated text with no quotes, explanations, or markdown.\n")
+            }
             if (recentContext.isNotEmpty()) {
                 append("\nRecent conversation context (for pronoun/topic resolution only):\n")
                 recentContext.takeLast(2).forEach { msg ->
@@ -85,6 +95,9 @@ class OnlineTranslationEngine(
                 JSONObject().apply {
                     put("temperature", 0.2)
                     put("maxOutputTokens", 512)
+                    if (needsRomanization) {
+                        put("responseMimeType", "application/json")
+                    }
                 }
             )
         }
@@ -102,15 +115,48 @@ class OnlineTranslationEngine(
                 if (!response.isSuccessful) {
                     throw IllegalStateException("Online çeviri API hatası (${response.code}).")
                 }
-                val translated = extractGeminiText(bodyString)
-                if (translated.isBlank()) {
+                val rawText = extractGeminiText(bodyString)
+                if (rawText.isBlank()) {
                     throw IllegalStateException("Online çeviri boş yanıt döndürdü.")
                 }
-                TranslationResult(
-                    translatedText = translated,
-                    source = TranslationSource.ONLINE
-                )
+
+                if (needsRomanization) {
+                    parseStructuredResponse(rawText, targetLanguage.bcp47Tag)
+                } else {
+                    TranslationResult(
+                        translatedText = rawText,
+                        transliteration = "",
+                        source = TranslationSource.ONLINE
+                    )
+                }
             }
+        }
+    }
+
+    internal fun parseStructuredResponse(rawText: String, targetBcp47: String): TranslationResult {
+        val cleaned = rawText
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        return runCatching {
+            val obj = JSONObject(cleaned)
+            val translation = obj.optString("translation", "").trim()
+            val transliteration = obj.optString("transliteration", "").trim()
+            if (translation.isBlank()) throw IllegalStateException("Empty JSON translation")
+            TranslationResult(
+                translatedText = translation,
+                transliteration = transliteration.ifBlank {
+                    TransliterationHelper.transliterateOffline(translation, targetBcp47)
+                },
+                source = TranslationSource.ONLINE
+            )
+        }.getOrElse {
+            TranslationResult(
+                translatedText = rawText,
+                transliteration = TransliterationHelper.transliterateOffline(rawText, targetBcp47),
+                source = TranslationSource.ONLINE
+            )
         }
     }
 

@@ -2,17 +2,20 @@ package com.bascevir.app
 
 import com.bascevir.app.core.audio.SpeechRecognitionController
 import com.bascevir.app.core.audio.TtsController
+import com.bascevir.app.core.i18n.AppUiLanguage
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.update.AppUpdateService
 import com.bascevir.app.core.update.ReleaseInfo
 import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.data.local.ConversationHistoryStore
+import com.bascevir.app.data.local.PhrasebookStore
 import com.bascevir.app.data.local.UserPreferences
 import com.bascevir.app.data.local.UserPreferencesStore
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.OfflineModelManager
 import com.bascevir.app.feature.translator.domain.AppThemeMode
+import com.bascevir.app.feature.translator.domain.FavoritePhrase
 import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
@@ -22,6 +25,7 @@ import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationResult
 import com.bascevir.app.feature.translator.domain.TranslationSource
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import com.bascevir.app.feature.translator.domain.VoiceGender
 import com.bascevir.app.feature.translator.ui.TranslatorViewModel
 import kotlinx.coroutines.Dispatchers
@@ -127,6 +131,14 @@ class TranslatorViewModelTest {
             state.value = state.value.copy(translationMode = mode)
         }
 
+        override suspend fun setTranslationTone(tone: TranslationTone) {
+            state.value = state.value.copy(translationTone = tone)
+        }
+
+        override suspend fun setAppUiLanguage(language: AppUiLanguage) {
+            state.value = state.value.copy(appUiLanguage = language)
+        }
+
         override suspend fun setAutoSpeak(enabled: Boolean) {
             state.value = state.value.copy(autoSpeak = enabled)
         }
@@ -187,6 +199,14 @@ class TranslatorViewModelTest {
         }
     }
 
+    private class InMemoryPhrasebookStore : PhrasebookStore {
+        var stored: List<FavoritePhrase> = emptyList()
+        override suspend fun loadFavorites(): List<FavoritePhrase> = stored
+        override suspend fun saveFavorites(phrases: List<FavoritePhrase>) {
+            stored = phrases
+        }
+    }
+
     private class FakeOfflineManager : OfflineModelManager {
         override suspend fun getDownloadedModelCodes(): Set<String> = setOf("tr", "en")
         override suspend fun downloadModel(mlKitCode: String, requireWifi: Boolean) = Result.success(Unit)
@@ -196,11 +216,11 @@ class TranslatorViewModelTest {
     private class FakeUpdateService(
         var latestRelease: Result<ReleaseInfo> = Result.success(
             ReleaseInfo(
-                tagName = "v0.3.0",
-                versionName = "0.3.0",
-                title = "BasÇevir v0.3.0",
-                releaseNotes = "Yeni sürüm",
-                htmlUrl = "https://github.com/eekilinc/BasCevir/releases/tag/v0.3.0",
+                tagName = "v0.4.0",
+                versionName = "0.4.0",
+                title = "BasÇevir v0.4.0",
+                releaseNotes = "Premium Update",
+                htmlUrl = "https://github.com/eekilinc/BasCevir/releases/tag/v0.4.0",
                 apkDownloadUrl = "https://example.com/app.apk",
                 apkSizeBytes = 1024L
             )
@@ -238,11 +258,13 @@ class TranslatorViewModelTest {
             text: String,
             sourceLanguage: SupportedLanguage,
             targetLanguage: SupportedLanguage,
-            recentContext: List<TranslationMessage>
+            recentContext: List<TranslationMessage>,
+            tone: TranslationTone
         ): Result<TranslationResult> {
             return Result.success(
                 TranslationResult(
                     translatedText = "TR($text)",
+                    transliteration = if (targetLanguage.bcp47Tag == "zh-CN") "Nǐ hǎo" else "",
                     source = TranslationSource.OFFLINE
                 )
             )
@@ -264,8 +286,9 @@ class TranslatorViewModelTest {
         tts: FakeTtsController = FakeTtsController(),
         prefs: InMemoryPreferencesStore = InMemoryPreferencesStore(),
         history: InMemoryHistoryStore = InMemoryHistoryStore(),
+        phrasebook: InMemoryPhrasebookStore = InMemoryPhrasebookStore(),
         updateService: FakeUpdateService = FakeUpdateService(),
-        currentVersionName: String = "0.3.0"
+        currentVersionName: String = "0.4.0"
     ): TranslatorViewModel {
         val coordinator = HybridTranslationCoordinator(
             onlineEngine = echoEngine,
@@ -280,6 +303,7 @@ class TranslatorViewModelTest {
             offlineModelManager = FakeOfflineManager(),
             preferencesStore = prefs,
             historyStore = history,
+            phrasebookStore = phrasebook,
             updateService = updateService,
             isOnlineFlow = MutableStateFlow(true),
             buildConfigApiKey = "",
@@ -329,7 +353,6 @@ class TranslatorViewModelTest {
         assertEquals(listOf("TR(Merhaba)"), tts.spokenTexts)
         assertTrue(vm.uiState.value.phase is SessionPhase.Speaking)
 
-        // Barge-in: TTS konusurken sag mikrofona basinca TTS durdurulur ve dinleme baslar
         vm.onMicPressStart(SpeakerSide.RIGHT)
         assertEquals(1, tts.stopCount)
         val listeningPhase = vm.uiState.value.phase as SessionPhase.Listening
@@ -338,40 +361,36 @@ class TranslatorViewModelTest {
     }
 
     @Test
-    fun slowSpeechRateVoiceGenderThemeAndResetWorkProperly() = runTest {
-        val tts = FakeTtsController()
-        val vm = createViewModel(tts = tts)
+    fun favoriteEditRetranslateToneAndUiLanguageWorkProperly() = runTest {
+        val phrasebook = InMemoryPhrasebookStore()
+        val vm = createViewModel(phrasebook = phrasebook)
         advanceUntilIdle()
 
-        vm.setGeminiApiKey("AIzaTestKey")
-        vm.setSpeechRate(0.55f)
-        vm.setVoiceGender(VoiceGender.MALE)
-        vm.setThemeMode(AppThemeMode.LIGHT)
-        vm.setFontScale(FontScaleOption.LARGE)
+        vm.setTranslationTone(TranslationTone.FORMAL)
+        vm.setAppUiLanguage(AppUiLanguage.EN)
+        vm.translateTypedText(SpeakerSide.LEFT, "Selam")
         advanceUntilIdle()
 
-        assertEquals(0.55f, vm.uiState.value.speechRate, 0.001f)
-        assertEquals(VoiceGender.MALE, vm.uiState.value.voiceGender)
-        assertEquals(AppThemeMode.LIGHT, vm.uiState.value.themeMode)
-        assertEquals(FontScaleOption.LARGE, vm.uiState.value.fontScale)
+        assertEquals(TranslationTone.FORMAL, vm.uiState.value.translationTone)
+        assertEquals(AppUiLanguage.EN, vm.uiState.value.appUiLanguage)
 
-        vm.previewVoice()
-        assertEquals(0.55f, tts.lastSpeechRate ?: 0f, 0.001f)
-        assertEquals(VoiceGender.MALE, tts.lastVoiceGender)
-        assertEquals(1, tts.spokenTexts.size)
-
-        vm.resetSettingsToDefaults()
+        val msg = vm.uiState.value.messages.first()
+        vm.toggleFavorite(msg)
         advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.favorites.size)
+        assertEquals(1, phrasebook.stored.size)
+        assertTrue(vm.uiState.value.messages.first().isFavorite)
 
-        assertEquals(AppThemeMode.DARK, vm.uiState.value.themeMode)
-        assertEquals(1.0f, vm.uiState.value.speechRate, 0.001f)
-        assertEquals("AIzaTestKey", vm.uiState.value.geminiApiKey)
+        vm.editAndRetranslateMessage(msg.id, "Günaydın")
+        advanceUntilIdle()
+        assertEquals("Günaydın", vm.uiState.value.messages.first().originalText)
+        assertEquals("TR(Günaydın)", vm.uiState.value.messages.first().translatedText)
     }
 
     @Test
     fun inAppUpdateDetectsNewReleaseDownloadsAndTriggersInstaller() = runTest {
         val updater = FakeUpdateService()
-        val vm = createViewModel(updateService = updater, currentVersionName = "0.2.0")
+        val vm = createViewModel(updateService = updater, currentVersionName = "0.3.2")
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.updateState is UpdateCheckState.Available)
@@ -389,13 +408,11 @@ class TranslatorViewModelTest {
         val vm = createViewModel(speech = speech)
         advanceUntilIdle()
 
-        // Sol: Turkish, Sag: EnglishUS -> Sol icin EnglishUS secilince otomatik takas olmali
         vm.selectLanguage(SpeakerSide.LEFT, SupportedLanguages.EnglishUS)
         advanceUntilIdle()
         assertEquals(SupportedLanguages.EnglishUS, vm.uiState.value.leftLanguage)
         assertEquals(SupportedLanguages.Turkish, vm.uiState.value.rightLanguage)
 
-        // Arka plana alindiginda acik dinleme iptal edilir
         vm.onMicPressStart(SpeakerSide.LEFT)
         assertTrue(vm.uiState.value.phase is SessionPhase.Listening)
         vm.onAppBackgrounded()

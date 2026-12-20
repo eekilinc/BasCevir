@@ -4,8 +4,10 @@ import android.app.Application
 import com.bascevir.app.core.audio.AndroidSpeechRecognitionManager
 import com.bascevir.app.core.audio.AndroidTtsManager
 import com.bascevir.app.core.network.NetworkMonitor
+import com.bascevir.app.core.ocr.OcrManager
 import com.bascevir.app.core.update.GitHubAppUpdateManager
 import com.bascevir.app.data.local.JsonConversationHistoryRepository
+import com.bascevir.app.data.local.JsonPhrasebookRepository
 import com.bascevir.app.data.local.UserPreferencesRepository
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.OfflineTranslationEngine
@@ -37,6 +39,8 @@ class AppContainer(
     val networkMonitor = NetworkMonitor(app)
     val preferencesRepository = UserPreferencesRepository(app)
     val historyRepository = JsonConversationHistoryRepository(app)
+    val phrasebookRepository = JsonPhrasebookRepository(app)
+    val ocrManager = OcrManager(app)
     val updateManager = GitHubAppUpdateManager(app)
     val offlineEngine = OfflineTranslationEngine()
 
@@ -72,6 +76,7 @@ class AppContainer(
             offlineModelManager = offlineEngine,
             preferencesStore = preferencesRepository,
             historyStore = historyRepository,
+            phrasebookStore = phrasebookRepository,
             updateService = updateManager,
             isOnlineFlow = networkMonitor.isOnline,
             buildConfigApiKey = BuildConfig.GEMINI_API_KEY,

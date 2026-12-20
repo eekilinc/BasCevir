@@ -5,25 +5,31 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.bascevir.app.core.audio.SpeechRecognitionController
 import com.bascevir.app.core.audio.TtsController
+import com.bascevir.app.core.i18n.AppUiLanguage
 import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.update.AppUpdateService
 import com.bascevir.app.core.update.SemVerComparator
 import com.bascevir.app.core.update.UpdateCheckState
 import com.bascevir.app.data.local.ConversationHistoryStore
+import com.bascevir.app.data.local.PhrasebookStore
 import com.bascevir.app.data.local.UserPreferencesStore
 import com.bascevir.app.feature.translator.data.HybridTranslationCoordinator
 import com.bascevir.app.feature.translator.data.MissingOfflineModelException
 import com.bascevir.app.feature.translator.data.OfflineModelManager
 import com.bascevir.app.feature.translator.domain.AppThemeMode
+import com.bascevir.app.feature.translator.domain.FavoritePhrase
 import com.bascevir.app.feature.translator.domain.FontScaleOption
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
 import com.bascevir.app.feature.translator.domain.TranslationMessage
 import com.bascevir.app.feature.translator.domain.TranslationMode
+import com.bascevir.app.feature.translator.domain.TranslationSource
+import com.bascevir.app.feature.translator.domain.TranslationTone
 import com.bascevir.app.feature.translator.domain.TranslatorUiState
 import com.bascevir.app.feature.translator.domain.VoiceGender
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +44,7 @@ class TranslatorViewModel(
     private val offlineModelManager: OfflineModelManager,
     private val preferencesStore: UserPreferencesStore,
     private val historyStore: ConversationHistoryStore,
+    private val phrasebookStore: PhrasebookStore,
     private val updateService: AppUpdateService,
     private val isOnlineFlow: StateFlow<Boolean>,
     private val buildConfigApiKey: String,
@@ -56,6 +63,7 @@ class TranslatorViewModel(
         observeOnlineStatus()
         observePreferences()
         loadInitialHistory()
+        loadInitialFavorites()
         refreshDownloadedModels()
         speechController.warmUp()
         if (isOnlineFlow.value) {
@@ -84,6 +92,8 @@ class TranslatorViewModel(
                         leftLanguage = left,
                         rightLanguage = right,
                         translationMode = prefs.translationMode,
+                        translationTone = prefs.translationTone,
+                        appUiLanguage = prefs.appUiLanguage,
                         autoSpeak = prefs.autoSpeak,
                         speechRate = prefs.speechRate,
                         voiceGender = prefs.voiceGender,
@@ -110,6 +120,13 @@ class TranslatorViewModel(
         }
     }
 
+    private fun loadInitialFavorites() {
+        viewModelScope.launch {
+            val saved = phrasebookStore.loadFavorites()
+            _uiState.update { it.copy(favorites = saved) }
+        }
+    }
+
     private fun persistMessagesIfEnabled(messages: List<TranslationMessage>) {
         viewModelScope.launch {
             if (_uiState.value.saveHistoryEnabled) {
@@ -127,7 +144,6 @@ class TranslatorViewModel(
 
     fun selectLanguage(side: SpeakerSide, language: SupportedLanguage) {
         val current = _uiState.value
-        // Ayni dil karsi tarafta zaten seciliyse iki dili otomatik takas et (TR -> TR olusmasin)
         if (side == SpeakerSide.LEFT && language.id == current.rightLanguage.id) {
             swapLanguages()
             return
@@ -166,6 +182,16 @@ class TranslatorViewModel(
     fun setTranslationMode(mode: TranslationMode) {
         _uiState.update { it.copy(translationMode = mode) }
         viewModelScope.launch { preferencesStore.setTranslationMode(mode) }
+    }
+
+    fun setTranslationTone(tone: TranslationTone) {
+        _uiState.update { it.copy(translationTone = tone) }
+        viewModelScope.launch { preferencesStore.setTranslationTone(tone) }
+    }
+
+    fun setAppUiLanguage(language: AppUiLanguage) {
+        _uiState.update { it.copy(appUiLanguage = language) }
+        viewModelScope.launch { preferencesStore.setAppUiLanguage(language) }
     }
 
     fun setAutoSpeak(enabled: Boolean) {
@@ -277,6 +303,14 @@ class TranslatorViewModel(
         _uiState.update { it.copy(faceToFaceMode = !it.faceToFaceMode) }
     }
 
+    fun toggleHandsFreeMode() {
+        val enabling = !_uiState.value.handsFreeMode
+        _uiState.update { it.copy(handsFreeMode = enabling) }
+        if (!enabling && _uiState.value.phase is SessionPhase.Listening) {
+            cancelListening()
+        }
+    }
+
     fun clearMessages() {
         ttsController.stop()
         _uiState.update {
@@ -305,6 +339,173 @@ class TranslatorViewModel(
             )
         }
         persistMessagesIfEnabled(updatedMessages)
+    }
+
+    fun toggleFavorite(message: TranslationMessage) {
+        val nowFavorite = !message.isFavorite
+        val updatedMessages = _uiState.value.messages.map { msg ->
+            if (msg.id == message.id) msg.copy(isFavorite = nowFavorite) else msg
+        }
+
+        val currentFavorites = _uiState.value.favorites
+        val updatedFavorites = if (nowFavorite) {
+            val alreadyExists = currentFavorites.any {
+                it.originalText.equals(message.originalText, ignoreCase = true) &&
+                    it.targetLanguageId == message.targetLanguage.id
+            }
+            if (alreadyExists) {
+                currentFavorites
+            } else {
+                listOf(
+                    FavoritePhrase(
+                        id = "fav_${UUID.randomUUID()}",
+                        category = if (_uiState.value.appUiLanguage == AppUiLanguage.TR) "Favori" else "Favorite",
+                        sourceLanguageId = message.sourceLanguage.id,
+                        targetLanguageId = message.targetLanguage.id,
+                        originalText = message.originalText,
+                        translatedText = message.translatedText,
+                        transliteration = message.transliteration,
+                        isBuiltIn = false
+                    )
+                ) + currentFavorites
+            }
+        } else {
+            currentFavorites.filterNot {
+                it.originalText.equals(message.originalText, ignoreCase = true) &&
+                    it.targetLanguageId == message.targetLanguage.id
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                messages = updatedMessages,
+                favorites = updatedFavorites
+            )
+        }
+        persistMessagesIfEnabled(updatedMessages)
+        viewModelScope.launch { phrasebookStore.saveFavorites(updatedFavorites) }
+    }
+
+    fun deleteFavorite(favoriteId: String) {
+        val updatedFavorites = _uiState.value.favorites.filterNot { it.id == favoriteId }
+        _uiState.update { it.copy(favorites = updatedFavorites) }
+        viewModelScope.launch { phrasebookStore.saveFavorites(updatedFavorites) }
+    }
+
+    fun speakFavorite(phrase: FavoritePhrase) {
+        val targetLang = SupportedLanguages.findById(phrase.targetLanguageId)
+            ?: _uiState.value.rightLanguage
+        val state = _uiState.value
+        val preferOffline = state.translationMode == TranslationMode.OFFLINE_ONLY || !state.isOnline
+
+        ttsController.stop()
+        _uiState.update { it.copy(phase = SessionPhase.Speaking(phrase.id)) }
+        ttsController.speak(
+            text = phrase.translatedText,
+            bcp47Tag = targetLang.bcp47Tag,
+            utteranceId = phrase.id,
+            speechRate = state.speechRate,
+            voiceGender = state.voiceGender,
+            preferOffline = preferOffline,
+            onStart = {
+                _uiState.update { it.copy(phase = SessionPhase.Speaking(phrase.id)) }
+            },
+            onDone = {
+                _uiState.update { current ->
+                    if (current.phase is SessionPhase.Speaking && current.phase.messageId == phrase.id) {
+                        current.copy(phase = SessionPhase.Idle)
+                    } else {
+                        current
+                    }
+                }
+            },
+            onError = { errorMsg ->
+                _uiState.update { it.copy(phase = SessionPhase.Error(errorMsg)) }
+            }
+        )
+    }
+
+    fun addPhraseToConversation(phrase: FavoritePhrase, speakAfter: Boolean = true) {
+        val sourceLang = SupportedLanguages.findById(phrase.sourceLanguageId)
+            ?: _uiState.value.leftLanguage
+        val targetLang = SupportedLanguages.findById(phrase.targetLanguageId)
+            ?: _uiState.value.rightLanguage
+
+        val message = TranslationMessage(
+            id = UUID.randomUUID().toString(),
+            side = SpeakerSide.LEFT,
+            sourceLanguage = sourceLang,
+            targetLanguage = targetLang,
+            originalText = phrase.originalText,
+            translatedText = phrase.translatedText,
+            transliteration = phrase.transliteration,
+            translationSource = TranslationSource.OFFLINE,
+            timestampMillis = System.currentTimeMillis(),
+            isFavorite = !phrase.isBuiltIn
+        )
+        val updatedList = _uiState.value.messages + message
+        _uiState.update { it.copy(messages = updatedList, phase = SessionPhase.Idle) }
+        persistMessagesIfEnabled(updatedList)
+        if (speakAfter) {
+            speakMessage(message, allowHandsFreeContinue = false)
+        }
+    }
+
+    fun editAndRetranslateMessage(messageId: String, newOriginalText: String) {
+        val cleaned = newOriginalText.trim()
+        if (cleaned.isBlank()) return
+        val existing = _uiState.value.messages.firstOrNull { it.id == messageId } ?: return
+
+        ttsController.stop()
+        speechController.cancel()
+
+        _uiState.update {
+            it.copy(phase = SessionPhase.Translating(side = existing.side, sourceText = cleaned))
+        }
+
+        viewModelScope.launch {
+            val result = coordinator.translate(
+                text = cleaned,
+                sourceLanguage = existing.sourceLanguage,
+                targetLanguage = existing.targetLanguage,
+                mode = _uiState.value.translationMode,
+                recentContext = _uiState.value.messages.filterNot { it.id == messageId }.takeLast(2),
+                tone = _uiState.value.translationTone
+            )
+
+            result.fold(
+                onSuccess = { translation ->
+                    val updatedMsg = existing.copy(
+                        originalText = cleaned,
+                        translatedText = translation.translatedText,
+                        transliteration = translation.transliteration,
+                        translationSource = translation.source,
+                        timestampMillis = System.currentTimeMillis()
+                    )
+                    val updatedList = _uiState.value.messages.map {
+                        if (it.id == messageId) updatedMsg else it
+                    }
+                    _uiState.update { it.copy(messages = updatedList, phase = SessionPhase.Idle) }
+                    persistMessagesIfEnabled(updatedList)
+                    if (_uiState.value.autoSpeak) {
+                        speakMessage(updatedMsg, allowHandsFreeContinue = false)
+                    }
+                },
+                onFailure = { err ->
+                    val missingCodes = (err as? MissingOfflineModelException)
+                        ?.missingMlKitCodes
+                        .orEmpty()
+                    _uiState.update {
+                        it.copy(
+                            phase = SessionPhase.Error(
+                                message = err.message ?: "Yeniden çeviri sırasında bir hata oluştu.",
+                                missingModelCodes = missingCodes
+                            )
+                        )
+                    }
+                }
+            )
+        }
     }
 
     fun dismissError() {
@@ -362,7 +563,7 @@ class TranslatorViewModel(
                 }
             },
             onFinalResult = { finalText ->
-                translateSpokenText(side = side, spokenText = finalText)
+                translateSpokenText(side = side, spokenText = finalText, fromVoice = true)
             },
             onError = { errorMsg ->
                 _uiState.update { current ->
@@ -400,9 +601,6 @@ class TranslatorViewModel(
         }
     }
 
-    /**
-     * Uygulama arka plana alindiginda acik kalan mikrofon oturumunu guvenle kapatir.
-     */
     fun onAppBackgrounded() {
         if (_uiState.value.phase is SessionPhase.Listening) {
             cancelListening()
@@ -414,10 +612,10 @@ class TranslatorViewModel(
         if (cleaned.isBlank()) return
         ttsController.stop()
         speechController.cancel()
-        translateSpokenText(side = side, spokenText = cleaned)
+        translateSpokenText(side = side, spokenText = cleaned, fromVoice = false)
     }
 
-    private fun translateSpokenText(side: SpeakerSide, spokenText: String) {
+    private fun translateSpokenText(side: SpeakerSide, spokenText: String, fromVoice: Boolean) {
         val state = _uiState.value
         val sourceLang = if (side == SpeakerSide.LEFT) state.leftLanguage else state.rightLanguage
         val targetLang = if (side == SpeakerSide.LEFT) state.rightLanguage else state.leftLanguage
@@ -432,7 +630,8 @@ class TranslatorViewModel(
                 sourceLanguage = sourceLang,
                 targetLanguage = targetLang,
                 mode = _uiState.value.translationMode,
-                recentContext = _uiState.value.messages.takeLast(2)
+                recentContext = _uiState.value.messages.takeLast(2),
+                tone = _uiState.value.translationTone
             )
 
             result.fold(
@@ -444,6 +643,7 @@ class TranslatorViewModel(
                         targetLanguage = targetLang,
                         originalText = spokenText,
                         translatedText = translation.translatedText,
+                        transliteration = translation.transliteration,
                         translationSource = translation.source,
                         timestampMillis = System.currentTimeMillis()
                     )
@@ -456,7 +656,12 @@ class TranslatorViewModel(
                     }
                     persistMessagesIfEnabled(updatedList)
                     if (_uiState.value.autoSpeak) {
-                        speakMessage(message)
+                        speakMessage(
+                            message = message,
+                            allowHandsFreeContinue = fromVoice && _uiState.value.handsFreeMode
+                        )
+                    } else if (fromVoice && _uiState.value.handsFreeMode) {
+                        scheduleOppositeSideListening(side)
                     }
                 },
                 onFailure = { err ->
@@ -476,7 +681,20 @@ class TranslatorViewModel(
         }
     }
 
-    fun speakMessage(message: TranslationMessage) {
+    private fun scheduleOppositeSideListening(previousSide: SpeakerSide) {
+        val nextSide = if (previousSide == SpeakerSide.LEFT) SpeakerSide.RIGHT else SpeakerSide.LEFT
+        viewModelScope.launch {
+            delay(350L)
+            if (_uiState.value.handsFreeMode && _uiState.value.phase is SessionPhase.Idle) {
+                onMicPressStart(nextSide)
+            }
+        }
+    }
+
+    fun speakMessage(
+        message: TranslationMessage,
+        allowHandsFreeContinue: Boolean = false
+    ) {
         val currentPhase = _uiState.value.phase
         if (currentPhase is SessionPhase.Speaking && currentPhase.messageId == message.id) {
             ttsController.stop()
@@ -509,6 +727,9 @@ class TranslatorViewModel(
                     } else {
                         current
                     }
+                }
+                if (allowHandsFreeContinue && _uiState.value.handsFreeMode) {
+                    scheduleOppositeSideListening(message.side)
                 }
             },
             onError = { errorMsg ->
@@ -691,6 +912,7 @@ class TranslatorViewModel(
         private val offlineModelManager: OfflineModelManager,
         private val preferencesStore: UserPreferencesStore,
         private val historyStore: ConversationHistoryStore,
+        private val phrasebookStore: PhrasebookStore,
         private val updateService: AppUpdateService,
         private val isOnlineFlow: StateFlow<Boolean>,
         private val buildConfigApiKey: String,
@@ -705,6 +927,7 @@ class TranslatorViewModel(
                 offlineModelManager = offlineModelManager,
                 preferencesStore = preferencesStore,
                 historyStore = historyStore,
+                phrasebookStore = phrasebookStore,
                 updateService = updateService,
                 isOnlineFlow = isOnlineFlow,
                 buildConfigApiKey = buildConfigApiKey,

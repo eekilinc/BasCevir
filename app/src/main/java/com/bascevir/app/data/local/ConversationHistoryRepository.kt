@@ -50,8 +50,10 @@ class JsonConversationHistoryRepository(
                             targetLanguage = targetLang,
                             originalText = obj.optString("originalText"),
                             translatedText = obj.optString("translatedText"),
+                            transliteration = obj.optString("transliteration", ""),
                             translationSource = source,
-                            timestampMillis = obj.optLong("timestampMillis", 0L)
+                            timestampMillis = obj.optLong("timestampMillis", 0L),
+                            isFavorite = obj.optBoolean("isFavorite", false)
                         )
                     )
                 }
@@ -73,8 +75,10 @@ class JsonConversationHistoryRepository(
                             put("targetLangId", msg.targetLanguage.id)
                             put("originalText", msg.originalText)
                             put("translatedText", msg.translatedText)
+                            put("transliteration", msg.transliteration)
                             put("translationSource", msg.translationSource.name)
                             put("timestampMillis", msg.timestampMillis)
+                            put("isFavorite", msg.isFavorite)
                         }
                     )
                 }
