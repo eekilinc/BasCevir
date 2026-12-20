@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -44,7 +45,9 @@ fun TopHeaderBar(
     hasMessages: Boolean,
     faceToFaceMode: Boolean,
     hasUpdateAvailable: Boolean,
+    isSearchOpen: Boolean,
     strings: UiStrings,
+    onToggleSearch: () -> Unit,
     onRequestClearMessages: () -> Unit,
     onToggleFaceToFace: () -> Unit,
     onOpenPhrasebook: () -> Unit,
@@ -106,6 +109,21 @@ fun TopHeaderBar(
                 )
             }
             if (hasMessages) {
+                IconButton(
+                    onClick = onToggleSearch,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = strings.searchHistoryHint,
+                        tint = if (isSearchOpen) {
+                            BasCevirColors.RightSpeakerAccent
+                        } else {
+                            BasCevirColors.TextSecondary
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 IconButton(
                     onClick = onRequestClearMessages,
                     modifier = Modifier.size(38.dp)

@@ -24,6 +24,7 @@ interface TtsController {
 
     fun stop()
     fun shutdown()
+    fun isLanguageDataAvailable(bcp47Tag: String): Boolean = false
 }
 
 data class VoiceDescriptor(
@@ -292,6 +293,19 @@ class AndroidTtsManager(
         } catch (_: Exception) {
             // Ignore
         }
+    }
+
+    override fun isLanguageDataAvailable(bcp47Tag: String): Boolean {
+        val engine = tts
+        if (!isInitialized || engine == null) return false
+        val locale = Locale.forLanguageTag(bcp47Tag)
+        val availability = runCatching { engine.isLanguageAvailable(locale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        if (availability >= TextToSpeech.LANG_AVAILABLE) return true
+        val baseLocale = Locale.forLanguageTag(bcp47Tag.substringBefore("-"))
+        val baseAvailability = runCatching { engine.isLanguageAvailable(baseLocale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        return baseAvailability >= TextToSpeech.LANG_AVAILABLE
     }
 
     override fun shutdown() {

@@ -17,6 +17,7 @@ import com.bascevir.app.feature.translator.data.OfflineModelManager
 import com.bascevir.app.feature.translator.domain.AppThemeMode
 import com.bascevir.app.feature.translator.domain.FavoritePhrase
 import com.bascevir.app.feature.translator.domain.FontScaleOption
+import com.bascevir.app.feature.translator.domain.LanguagePairShortcut
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
@@ -127,6 +128,10 @@ class TranslatorViewModelTest {
             state.value = state.value.copy(leftLanguageId = leftId, rightLanguageId = rightId)
         }
 
+        override suspend fun setRecentLanguagePairs(pairs: List<LanguagePairShortcut>) {
+            state.value = state.value.copy(recentPairsRaw = UserPreferences.serializePairs(pairs))
+        }
+
         override suspend fun setTranslationMode(mode: TranslationMode) {
             state.value = state.value.copy(translationMode = mode)
         }
@@ -169,6 +174,14 @@ class TranslatorViewModelTest {
 
         override suspend fun setSaveHistoryEnabled(enabled: Boolean) {
             state.value = state.value.copy(saveHistoryEnabled = enabled)
+        }
+
+        override suspend fun setVolumeButtonPttEnabled(enabled: Boolean) {
+            state.value = state.value.copy(volumeButtonPttEnabled = enabled)
+        }
+
+        override suspend fun setOnboardingCompleted(completed: Boolean) {
+            state.value = state.value.copy(hasCompletedOnboarding = completed)
         }
 
         override suspend fun setGeminiApiKey(apiKey: String) {
@@ -418,5 +431,36 @@ class TranslatorViewModelTest {
         vm.onAppBackgrounded()
         assertEquals(SessionPhase.Idle, vm.uiState.value.phase)
         assertEquals(1, speech.cancelCalled)
+    }
+
+    @Test
+    fun customPhraseVolumePttRecentPairsExportAndBackupWork() = runTest {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.setVolumeButtonPttEnabled(true)
+        assertTrue(vm.uiState.value.volumeButtonPttEnabled)
+
+        vm.applyLanguagePairShortcut(LanguagePairShortcut("tr-TR", "zh-CN"))
+        advanceUntilIdle()
+        assertEquals(SupportedLanguages.ChineseSimplified, vm.uiState.value.rightLanguage)
+
+        vm.addCustomPhrase(
+            category = "Restoran",
+            sourceLang = SupportedLanguages.Turkish,
+            targetLang = SupportedLanguages.ChineseSimplified,
+            originalText = "Su alabilir miyim?",
+            manualTranslation = "请给我一杯水。"
+        )
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.favorites.size)
+        assertEquals("Restoran", vm.uiState.value.favorites.first().category)
+
+        val backupJson = vm.buildBackupJson()
+        assertTrue(backupJson.contains("BasCevir"))
+        assertTrue(backupJson.contains("Su alabilir miyim?"))
+
+        val exportTxt = vm.exportConversationAsText()
+        assertTrue(exportTxt.contains("BasÇevir"))
     }
 }

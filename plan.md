@@ -1,6 +1,6 @@
 # BasÇevir — Proje Geliştirme Planı (`plan.md`)
 
-> **Durum:** v0.4.0 Yayında (Pinyin/Okunuş, Gerçek 180° Split Mod, Waveform, Hands-Free, Kamera OCR, Favoriler, Düzenle/Yeniden Çevir, Hitap Tonu, TR/EN UI, Quick Settings Tile, Splash Screen, R8 + ABI Split APK!)
+> **Durum:** v1.0.0 Kararlı Sürüm Yayında (Sesli + Kameralı OCR + Offline/Online Hibrit + Split 180° + Ses Tuşu PTT + Özel Sözlük + Yedekleme/Geri Yükleme + Teşhis + Onboarding + R8/ABI Split!)
 > **Platform & Teknoloji:** Native Android (**Kotlin + Jetpack Compose + Material 3**)
 > **Çalışma Modu:** Hibrit (**Online AI Çeviri + Offline ML Kit Çeviri**), Akıllı Hibrit Mikrofon (**Basılı Tut + Bas-Başlat/Durdur**)
 

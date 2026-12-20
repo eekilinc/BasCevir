@@ -75,6 +75,9 @@
 | 🌍 **Türkçe / English Arayüz Dili** | Uygulama arayüzünü tek dokunuşla Türkçe veya İngilizce kullan. |
 | ⚡ **Quick Settings Tile & Splash Screen** | Bildirim paneli kısayolu ile tek dokunuşta açılış + Android 12+ koyu açılış ekranı + **Spring** kart animasyonları. |
 | ⬆️ **Akıllı Uygulama İçi Güncelleme** | GitHub Releases'ten cihazın işlemci mimarisine (`arm64-v8a` / `armeabi-v7a` / `universal`) uygun en küçük **R8 optimize** APK'yı otomatik seçip kurar. |
+| 📻 **Ses Tuşlarıyla Bas-Konuş (Opsiyonel)** | *Ses Aç* = Sol dil, *Ses Kıs* = Sağ dil. Ekrana bakmadan fiziksel çeviri cihazı gibi kullan. |
+| 🩺 **Offline Teşhis & JSON Yedekleme** | Seçili dillerin ML Kit + TTS kurulum durumunu gör, eksik ses paketleri için tek tıkla sistem ayarlarına git ve favori/geçmiş/ayarları JSON olarak yedekle. |
+| 🔎 **Arama, Dışa Aktarma & Hızlı Çiftler** | Sohbette anlık arama (Pinyin dahil), `.txt` dışa aktarma, son dil çiftleri kısayolu ve özel favori cümle ekleme. |
 
 ---
 

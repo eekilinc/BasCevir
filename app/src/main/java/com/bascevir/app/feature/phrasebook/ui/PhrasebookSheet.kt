@@ -20,19 +20,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bascevir.app.core.i18n.UiStrings
+import com.bascevir.app.core.model.SupportedLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.data.local.BuiltInTravelPhrases
@@ -58,15 +67,25 @@ import com.bascevir.app.feature.translator.domain.FavoritePhrase
 @Composable
 fun PhrasebookSheet(
     favorites: List<FavoritePhrase>,
+    leftLanguage: SupportedLanguage,
+    rightLanguage: SupportedLanguage,
     strings: UiStrings,
     onSpeakPhrase: (FavoritePhrase) -> Unit,
     onAddToChat: (FavoritePhrase) -> Unit,
+    onAddCustomPhrase: (
+        category: String,
+        sourceLang: SupportedLanguage,
+        targetLang: SupportedLanguage,
+        original: String,
+        translation: String
+    ) -> Unit,
     onDeleteFavorite: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(if (favorites.isNotEmpty()) 0 else 1) }
     var searchQuery by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
 
     val activeList = remember(selectedTab, favorites, searchQuery) {
         val base = if (selectedTab == 0) favorites else BuiltInTravelPhrases.all
@@ -93,20 +112,45 @@ fun PhrasebookSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = null,
-                    tint = BasCevirColors.LeftSpeakerAccent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.favoritesTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = BasCevirColors.TextPrimary
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = BasCevirColors.LeftSpeakerAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.favoritesTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = BasCevirColors.TextPrimary
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { showAddDialog = true },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = BasCevirColors.LeftSpeakerAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = strings.addPhrase,
+                        color = BasCevirColors.LeftSpeakerAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -190,6 +234,20 @@ fun PhrasebookSheet(
                 }
             }
         }
+    }
+
+    if (showAddDialog) {
+        AddCustomPhraseDialog(
+            leftLanguage = leftLanguage,
+            rightLanguage = rightLanguage,
+            strings = strings,
+            onAdd = { cat, original, manual ->
+                onAddCustomPhrase(cat, leftLanguage, rightLanguage, original, manual)
+                selectedTab = 0
+                showAddDialog = false
+            },
+            onDismiss = { showAddDialog = false }
+        )
     }
 }
 
@@ -290,4 +348,112 @@ private fun PhraseCard(
             }
         }
     }
+}
+
+@Composable
+private fun AddCustomPhraseDialog(
+    leftLanguage: SupportedLanguage,
+    rightLanguage: SupportedLanguage,
+    strings: UiStrings,
+    onAdd: (category: String, original: String, manualTranslation: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val categories = listOf("Genel", "Ulaşım", "Restoran", "Alışveriş", "Otel", "Acil")
+    var selectedCategory by remember { mutableStateOf(categories.first()) }
+    var originalText by remember { mutableStateOf("") }
+    var translationText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BasCevirColors.Surface,
+        title = {
+            Text(
+                text = strings.addPhraseTitle,
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${leftLanguage.displayName} → ${rightLanguage.displayName}",
+                    color = BasCevirColors.LeftSpeakerAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    categories.take(3).forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.22f),
+                                selectedLabelColor = BasCevirColors.LeftSpeakerAccent
+                            )
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    categories.drop(3).forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BasCevirColors.LeftSpeakerAccent.copy(alpha = 0.22f),
+                                selectedLabelColor = BasCevirColors.LeftSpeakerAccent
+                            )
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = originalText,
+                    onValueChange = { originalText = it },
+                    placeholder = { Text(strings.typePlaceholder) },
+                    minLines = 2,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BasCevirColors.LeftSpeakerAccent,
+                        unfocusedBorderColor = BasCevirColors.Border,
+                        focusedTextColor = BasCevirColors.TextPrimary,
+                        unfocusedTextColor = BasCevirColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = translationText,
+                    onValueChange = { translationText = it },
+                    placeholder = { Text(strings.translationOptionalHint, fontSize = 12.sp) },
+                    minLines = 1,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BasCevirColors.RightSpeakerAccent,
+                        unfocusedBorderColor = BasCevirColors.Border,
+                        focusedTextColor = BasCevirColors.TextPrimary,
+                        unfocusedTextColor = BasCevirColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onAdd(selectedCategory, originalText, translationText) },
+                enabled = originalText.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BasCevirColors.LeftSpeakerAccent,
+                    contentColor = BasCevirColors.OnAccent
+                )
+            ) {
+                Text(strings.save, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel, color = BasCevirColors.TextSecondary)
+            }
+        }
+    )
 }

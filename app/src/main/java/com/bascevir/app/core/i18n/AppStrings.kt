@@ -108,7 +108,27 @@ data class UiStrings(
     val ok: String,
     val leftLangTitle: String,
     val rightLangTitle: String,
-    val langSearchHint: String
+    val langSearchHint: String,
+    val volumePttTitle: String,
+    val volumePttSub: String,
+    val addPhrase: String,
+    val addPhraseTitle: String,
+    val translationOptionalHint: String,
+    val categoryLabel: String,
+    val searchHistoryHint: String,
+    val exportChat: String,
+    val backupExport: String,
+    val backupImport: String,
+    val backupDone: String,
+    val backupRestored: String,
+    val backupFailed: String,
+    val diagnosticsTitle: String,
+    val openTtsSettings: String,
+    val openVoiceSettings: String,
+    val onboardingSkip: String,
+    val onboardingNext: String,
+    val onboardingStart: String,
+    val replayOnboarding: String
 )
 
 private val TurkishStrings = UiStrings(
@@ -214,7 +234,27 @@ private val TurkishStrings = UiStrings(
     ok = "Tamam",
     leftLangTitle = "Sol Taraf Dili Seç",
     rightLangTitle = "Sağ Taraf Dili Seç",
-    langSearchHint = "Dil ara (ör. Türkçe, Çince, İngilizce)"
+    langSearchHint = "Dil ara (ör. Türkçe, Çince, İngilizce)",
+    volumePttTitle = "Ses Tuşlarıyla Bas-Konuş",
+    volumePttSub = "Ses Aç = Sol dil · Ses Kıs = Sağ dil (telsiz gibi)",
+    addPhrase = "Ekle",
+    addPhraseTitle = "Yeni Favori İfade Ekle",
+    translationOptionalHint = "Çeviri (boş bırakılırsa otomatik çevrilir)",
+    categoryLabel = "Kategori",
+    searchHistoryHint = "Sohbette ara...",
+    exportChat = "Dışa Aktar",
+    backupExport = "Yedekle (JSON)",
+    backupImport = "Geri Yükle",
+    backupDone = "Yedek kaydedildi",
+    backupRestored = "Yedek geri yüklendi",
+    backupFailed = "Yedek işlemi başarısız",
+    diagnosticsTitle = "Cihaz Offline Ses Durumu",
+    openTtsSettings = "TTS Ayarları",
+    openVoiceSettings = "Sesle Yazma",
+    onboardingSkip = "Atla",
+    onboardingNext = "İleri",
+    onboardingStart = "Başla",
+    replayOnboarding = "Hızlı Turu Tekrar Göster"
 )
 
 private val EnglishStrings = UiStrings(
@@ -320,7 +360,27 @@ private val EnglishStrings = UiStrings(
     ok = "OK",
     leftLangTitle = "Select Left Language",
     rightLangTitle = "Select Right Language",
-    langSearchHint = "Search language (e.g. Turkish, Chinese, English)"
+    langSearchHint = "Search language (e.g. Turkish, Chinese, English)",
+    volumePttTitle = "Volume Button Push-to-Talk",
+    volumePttSub = "Vol Up = Left lang · Vol Down = Right lang",
+    addPhrase = "Add",
+    addPhraseTitle = "Add Custom Phrase",
+    translationOptionalHint = "Translation (leave empty to auto-translate)",
+    categoryLabel = "Category",
+    searchHistoryHint = "Search conversation...",
+    exportChat = "Export",
+    backupExport = "Backup (JSON)",
+    backupImport = "Restore",
+    backupDone = "Backup saved",
+    backupRestored = "Backup restored",
+    backupFailed = "Backup operation failed",
+    diagnosticsTitle = "Offline Speech Diagnostics",
+    openTtsSettings = "TTS Settings",
+    openVoiceSettings = "Voice Input",
+    onboardingSkip = "Skip",
+    onboardingNext = "Next",
+    onboardingStart = "Get Started",
+    replayOnboarding = "Show Quick Guide"
 )
 
 fun stringsFor(language: AppUiLanguage): UiStrings = when (language) {

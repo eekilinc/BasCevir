@@ -86,6 +86,11 @@ data class FavoritePhrase(
     val isBuiltIn: Boolean = false
 )
 
+data class LanguagePairShortcut(
+    val leftLanguageId: String,
+    val rightLanguageId: String
+)
+
 sealed interface SessionPhase {
     data object Idle : SessionPhase
     data class Listening(
@@ -122,6 +127,12 @@ data class TranslatorUiState(
     val hapticEnabled: Boolean = true,
     val keepScreenOnEnabled: Boolean = true,
     val saveHistoryEnabled: Boolean = true,
+    val volumeButtonPttEnabled: Boolean = false,
+    val hasCompletedOnboarding: Boolean = true,
+    val recentLanguagePairs: List<LanguagePairShortcut> = listOf(
+        LanguagePairShortcut("tr-TR", "en-US"),
+        LanguagePairShortcut("tr-TR", "zh-CN")
+    ),
     val faceToFaceMode: Boolean = false,
     val handsFreeMode: Boolean = false,
     val wifiOnlyDownload: Boolean = true,
@@ -131,6 +142,8 @@ data class TranslatorUiState(
     val downloadingMlKitCodes: Set<String> = emptySet(),
     val messages: List<TranslationMessage> = emptyList(),
     val favorites: List<FavoritePhrase> = emptyList(),
+    val ttsLanguageAvailability: Map<String, Boolean> = emptyMap(),
+    val searchQuery: String = "",
     val phase: SessionPhase = SessionPhase.Idle,
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
     val updateBannerDismissed: Boolean = false

@@ -2,6 +2,7 @@ package com.bascevir.app.feature.languagepacks.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,6 +110,10 @@ fun ModeAndPacksSheet(
     onToggleHaptic: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleSaveHistory: (Boolean) -> Unit,
+    onToggleVolumePtt: (Boolean) -> Unit,
+    onBackupExport: () -> Unit,
+    onBackupImport: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     onResetSettings: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onStartUpdate: () -> Unit,
@@ -181,6 +186,10 @@ fun ModeAndPacksSheet(
                     onToggleHaptic = onToggleHaptic,
                     onToggleKeepScreenOn = onToggleKeepScreenOn,
                     onToggleSaveHistory = onToggleSaveHistory,
+                    onToggleVolumePtt = onToggleVolumePtt,
+                    onBackupExport = onBackupExport,
+                    onBackupImport = onBackupImport,
+                    onReplayOnboarding = onReplayOnboarding,
                     onResetSettings = onResetSettings,
                     onCheckForUpdates = onCheckForUpdates,
                     onStartUpdate = onStartUpdate
@@ -546,6 +555,10 @@ private fun GeneralAndAboutTab(
     onToggleHaptic: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleSaveHistory: (Boolean) -> Unit,
+    onToggleVolumePtt: (Boolean) -> Unit,
+    onBackupExport: () -> Unit,
+    onBackupImport: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     onResetSettings: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onStartUpdate: () -> Unit
@@ -723,6 +736,57 @@ private fun GeneralAndAboutTab(
             onCheckedChange = onToggleSaveHistory,
             checkedTrackColor = BasCevirColors.OnlineGreen
         )
+
+        SettingSwitchRow(
+            title = strings.volumePttTitle,
+            subtitle = strings.volumePttSub,
+            checked = uiState.volumeButtonPttEnabled,
+            onCheckedChange = onToggleVolumePtt,
+            checkedTrackColor = BasCevirColors.LeftSpeakerAccent
+        )
+
+        // Yedekle / Geri Yukle (JSON)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onBackupExport,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = strings.backupExport,
+                    color = BasCevirColors.TextPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+            OutlinedButton(
+                onClick = onBackupImport,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = strings.backupImport,
+                    color = BasCevirColors.TextPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
+        OutlinedButton(
+            onClick = onReplayOnboarding,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = strings.replayOnboarding,
+                color = BasCevirColors.RightSpeakerAccent,
+                fontSize = 13.sp
+            )
+        }
 
         OutlinedButton(
             onClick = { showResetConfirm = true },
@@ -1045,6 +1109,7 @@ private fun OfflinePacksTab(
     onDownloadModel: (String) -> Unit,
     onDeleteModel: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val activeCodes = setOf(uiState.leftLanguage.mlKitCode, uiState.rightLanguage.mlKitCode)
     val uniqueLanguages: List<SupportedLanguage> = remember(uiState.leftLanguage, uiState.rightLanguage) {
         val byCode = SupportedLanguages.all.distinctBy { it.mlKitCode }
@@ -1058,6 +1123,77 @@ private fun OfflinePacksTab(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
     ) {
+        // Offline Ses & Ceviri Teshis Karti
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BasCevirColors.SurfaceElevated)
+                .border(1.dp, BasCevirColors.Border, RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = strings.diagnosticsTitle,
+                color = BasCevirColors.TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+            listOf(uiState.leftLanguage, uiState.rightLanguage).forEach { lang ->
+                val mlOk = lang.mlKitCode in uiState.downloadedMlKitCodes
+                val ttsOk = uiState.ttsLanguageAvailability[lang.id] == true
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = lang.displayName,
+                        color = BasCevirColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Çeviri: ${if (mlOk) "✓" else "✗"}  ·  TTS: ${if (ttsOk) "✓" else "?"}",
+                        color = if (mlOk && ttsOk) BasCevirColors.OnlineGreen else BasCevirColors.OfflineOrange,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(strings.openTtsSettings, fontSize = 11.sp, color = BasCevirColors.RightSpeakerAccent)
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(strings.openVoiceSettings, fontSize = 11.sp, color = BasCevirColors.LeftSpeakerAccent)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         SettingSwitchRow(
             title = strings.wifiOnlyTitle,
             subtitle = if (uiState.appUiLanguage == AppUiLanguage.TR) {

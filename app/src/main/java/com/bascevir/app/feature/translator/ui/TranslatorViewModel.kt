@@ -20,6 +20,7 @@ import com.bascevir.app.feature.translator.data.OfflineModelManager
 import com.bascevir.app.feature.translator.domain.AppThemeMode
 import com.bascevir.app.feature.translator.domain.FavoritePhrase
 import com.bascevir.app.feature.translator.domain.FontScaleOption
+import com.bascevir.app.feature.translator.domain.LanguagePairShortcut
 import com.bascevir.app.feature.translator.domain.MicTriggerMode
 import com.bascevir.app.feature.translator.domain.SessionPhase
 import com.bascevir.app.feature.translator.domain.SpeakerSide
@@ -35,6 +36,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class TranslatorViewModel(
@@ -102,13 +108,26 @@ class TranslatorViewModel(
                         hapticEnabled = prefs.hapticEnabled,
                         keepScreenOnEnabled = prefs.keepScreenOnEnabled,
                         saveHistoryEnabled = prefs.saveHistoryEnabled,
+                        volumeButtonPttEnabled = prefs.volumeButtonPttEnabled,
+                        hasCompletedOnboarding = prefs.hasCompletedOnboarding,
+                        recentLanguagePairs = prefs.recentLanguagePairs,
                         geminiApiKey = prefs.geminiApiKey,
                         hasEffectiveOnlineKey = hasKey,
                         wifiOnlyDownload = prefs.wifiOnlyDownload
                     )
                 }
+                refreshTtsAvailability()
             }
         }
+    }
+
+    fun refreshTtsAvailability() {
+        val state = _uiState.value
+        val map = mutableMapOf<String, Boolean>()
+        listOf(state.leftLanguage, state.rightLanguage).forEach { lang ->
+            map[lang.id] = ttsController.isLanguageDataAvailable(lang.bcp47Tag)
+        }
+        _uiState.update { it.copy(ttsLanguageAvailability = map) }
     }
 
     private fun loadInitialHistory() {
@@ -152,19 +171,37 @@ class TranslatorViewModel(
             swapLanguages()
             return
         }
+        val newLeft = if (side == SpeakerSide.LEFT) language else current.leftLanguage
+        val newRight = if (side == SpeakerSide.RIGHT) language else current.rightLanguage
         viewModelScope.launch {
-            when (side) {
-                SpeakerSide.LEFT -> {
-                    _uiState.update { it.copy(leftLanguage = language) }
-                    preferencesStore.setLeftLanguage(language.id)
-                }
-
-                SpeakerSide.RIGHT -> {
-                    _uiState.update { it.copy(rightLanguage = language) }
-                    preferencesStore.setRightLanguage(language.id)
-                }
-            }
+            _uiState.update { it.copy(leftLanguage = newLeft, rightLanguage = newRight) }
+            preferencesStore.setLanguagePair(newLeft.id, newRight.id)
+            recordRecentLanguagePair(newLeft.id, newRight.id)
+            refreshTtsAvailability()
         }
+    }
+
+    fun applyLanguagePairShortcut(shortcut: LanguagePairShortcut) {
+        val left = SupportedLanguages.findById(shortcut.leftLanguageId) ?: return
+        val right = SupportedLanguages.findById(shortcut.rightLanguageId) ?: return
+        if (left.id == right.id) return
+        _uiState.update { it.copy(leftLanguage = left, rightLanguage = right) }
+        viewModelScope.launch {
+            preferencesStore.setLanguagePair(left.id, right.id)
+            recordRecentLanguagePair(left.id, right.id)
+            refreshTtsAvailability()
+        }
+    }
+
+    private suspend fun recordRecentLanguagePair(leftId: String, rightId: String) {
+        val newPair = LanguagePairShortcut(leftId, rightId)
+        val current = _uiState.value.recentLanguagePairs
+        val updated = (listOf(newPair) + current.filterNot {
+            (it.leftLanguageId == leftId && it.rightLanguageId == rightId) ||
+                (it.leftLanguageId == rightId && it.rightLanguageId == leftId)
+        }).take(4)
+        _uiState.update { it.copy(recentLanguagePairs = updated) }
+        preferencesStore.setRecentLanguagePairs(updated)
     }
 
     fun swapLanguages() {
@@ -176,6 +213,7 @@ class TranslatorViewModel(
         }
         viewModelScope.launch {
             preferencesStore.setLanguagePair(newLeft.id, newRight.id)
+            refreshTtsAvailability()
         }
     }
 
@@ -239,6 +277,244 @@ class TranslatorViewModel(
             } else {
                 historyStore.clearMessages()
             }
+        }
+    }
+
+    fun setVolumeButtonPttEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(volumeButtonPttEnabled = enabled) }
+        viewModelScope.launch { preferencesStore.setVolumeButtonPttEnabled(enabled) }
+    }
+
+    fun completeOnboarding() {
+        _uiState.update { it.copy(hasCompletedOnboarding = true) }
+        viewModelScope.launch { preferencesStore.setOnboardingCompleted(true) }
+    }
+
+    fun showOnboardingAgain() {
+        _uiState.update { it.copy(hasCompletedOnboarding = false) }
+    }
+
+    fun setSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun exportConversationAsText(): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+        return buildString {
+            appendLine("=== BasÇevir Sohbet Dökümü ===")
+            _uiState.value.messages.forEach { msg ->
+                val time = if (msg.timestampMillis > 0L) formatter.format(Date(msg.timestampMillis)) else ""
+                appendLine("[$time] ${msg.sourceLanguage.displayName} → ${msg.targetLanguage.displayName}")
+                appendLine("  ${msg.originalText}")
+                appendLine("  → ${msg.translatedText}")
+                if (msg.transliteration.isNotBlank()) {
+                    appendLine("  (${msg.transliteration})")
+                }
+                appendLine()
+            }
+        }.trim()
+    }
+
+    fun addCustomPhrase(
+        category: String,
+        sourceLang: SupportedLanguage,
+        targetLang: SupportedLanguage,
+        originalText: String,
+        manualTranslation: String
+    ) {
+        val cleanedOrig = originalText.trim()
+        if (cleanedOrig.isBlank()) return
+        val cleanedManual = manualTranslation.trim()
+
+        viewModelScope.launch {
+            val (translated, translit) = if (cleanedManual.isNotBlank()) {
+                cleanedManual to com.bascevir.app.core.model.TransliterationHelper
+                    .transliterateOffline(cleanedManual, targetLang.bcp47Tag)
+            } else {
+                val res = coordinator.translate(
+                    text = cleanedOrig,
+                    sourceLanguage = sourceLang,
+                    targetLanguage = targetLang,
+                    mode = _uiState.value.translationMode,
+                    tone = _uiState.value.translationTone
+                )
+                val data = res.getOrNull() ?: run {
+                    _uiState.update {
+                        it.copy(
+                            phase = SessionPhase.Error(
+                                res.exceptionOrNull()?.message ?: "İfade çevrilemedi."
+                            )
+                        )
+                    }
+                    return@launch
+                }
+                data.translatedText to data.transliteration
+            }
+
+            val newPhrase = FavoritePhrase(
+                id = "fav_${UUID.randomUUID()}",
+                category = category.ifBlank { "Genel" },
+                sourceLanguageId = sourceLang.id,
+                targetLanguageId = targetLang.id,
+                originalText = cleanedOrig,
+                translatedText = translated,
+                transliteration = translit,
+                isBuiltIn = false
+            )
+            val updated = listOf(newPhrase) + _uiState.value.favorites
+            _uiState.update { it.copy(favorites = updated) }
+            phrasebookStore.saveFavorites(updated)
+        }
+    }
+
+    private fun escapeJson(value: String): String = buildString(value.length + 4) {
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(ch)
+            }
+        }
+    }
+
+    fun buildBackupJson(): String {
+        val state = _uiState.value
+        val favItems = state.favorites.filterNot { it.isBuiltIn }.joinToString(",\n") { fav ->
+            """    {
+      "id": "${escapeJson(fav.id)}",
+      "category": "${escapeJson(fav.category)}",
+      "sourceLanguageId": "${escapeJson(fav.sourceLanguageId)}",
+      "targetLanguageId": "${escapeJson(fav.targetLanguageId)}",
+      "originalText": "${escapeJson(fav.originalText)}",
+      "translatedText": "${escapeJson(fav.translatedText)}",
+      "transliteration": "${escapeJson(fav.transliteration)}"
+    }"""
+        }
+        val msgItems = state.messages.takeLast(200).joinToString(",\n") { msg ->
+            """    {
+      "id": "${escapeJson(msg.id)}",
+      "side": "${msg.side.name}",
+      "sourceLangId": "${escapeJson(msg.sourceLanguage.id)}",
+      "targetLangId": "${escapeJson(msg.targetLanguage.id)}",
+      "originalText": "${escapeJson(msg.originalText)}",
+      "translatedText": "${escapeJson(msg.translatedText)}",
+      "transliteration": "${escapeJson(msg.transliteration)}",
+      "translationSource": "${msg.translationSource.name}",
+      "timestampMillis": ${msg.timestampMillis},
+      "isFavorite": ${msg.isFavorite}
+    }"""
+        }
+        return """{
+  "app": "BasCevir",
+  "version": 1,
+  "exportedAt": ${System.currentTimeMillis()},
+  "settings": {
+    "leftLanguageId": "${escapeJson(state.leftLanguage.id)}",
+    "rightLanguageId": "${escapeJson(state.rightLanguage.id)}",
+    "translationMode": "${state.translationMode.name}",
+    "translationTone": "${state.translationTone.name}",
+    "appUiLanguage": "${state.appUiLanguage.name}",
+    "autoSpeak": ${state.autoSpeak},
+    "speechRate": ${state.speechRate},
+    "voiceGender": "${state.voiceGender.name}",
+    "themeMode": "${state.themeMode.name}",
+    "fontScale": "${state.fontScale.name}",
+    "hapticEnabled": ${state.hapticEnabled},
+    "keepScreenOnEnabled": ${state.keepScreenOnEnabled},
+    "saveHistoryEnabled": ${state.saveHistoryEnabled},
+    "volumeButtonPttEnabled": ${state.volumeButtonPttEnabled}
+  },
+  "favorites": [
+$favItems
+  ],
+  "messages": [
+$msgItems
+  ]
+}"""
+    }
+
+    suspend fun restoreFromBackupJson(jsonString: String): Result<Unit> = runCatching {
+        val root = JSONObject(jsonString)
+        if (root.optString("app") != "BasCevir") {
+            throw IllegalArgumentException("Geçersiz BasÇevir yedek dosyası.")
+        }
+
+        root.optJSONObject("settings")?.let { s ->
+            val leftId = s.optString("leftLanguageId", SupportedLanguages.Turkish.id)
+            val rightId = s.optString("rightLanguageId", SupportedLanguages.EnglishUS.id)
+            preferencesStore.setLanguagePair(leftId, rightId)
+            runCatching { TranslationMode.valueOf(s.optString("translationMode")) }
+                .getOrNull()?.let { preferencesStore.setTranslationMode(it) }
+            runCatching { TranslationTone.valueOf(s.optString("translationTone")) }
+                .getOrNull()?.let { preferencesStore.setTranslationTone(it) }
+            runCatching { AppUiLanguage.valueOf(s.optString("appUiLanguage")) }
+                .getOrNull()?.let { preferencesStore.setAppUiLanguage(it) }
+            preferencesStore.setAutoSpeak(s.optBoolean("autoSpeak", true))
+            preferencesStore.setSpeechRate(s.optDouble("speechRate", 1.0).toFloat())
+            runCatching { VoiceGender.valueOf(s.optString("voiceGender")) }
+                .getOrNull()?.let { preferencesStore.setVoiceGender(it) }
+            runCatching { AppThemeMode.valueOf(s.optString("themeMode")) }
+                .getOrNull()?.let { preferencesStore.setThemeMode(it) }
+            runCatching { FontScaleOption.valueOf(s.optString("fontScale")) }
+                .getOrNull()?.let { preferencesStore.setFontScale(it) }
+            preferencesStore.setHapticEnabled(s.optBoolean("hapticEnabled", true))
+            preferencesStore.setKeepScreenOnEnabled(s.optBoolean("keepScreenOnEnabled", true))
+            preferencesStore.setSaveHistoryEnabled(s.optBoolean("saveHistoryEnabled", true))
+            preferencesStore.setVolumeButtonPttEnabled(s.optBoolean("volumeButtonPttEnabled", false))
+        }
+
+        root.optJSONArray("favorites")?.let { arr ->
+            val restoredFavs = buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        FavoritePhrase(
+                            id = o.optString("id", "fav_${UUID.randomUUID()}"),
+                            category = o.optString("category", "Favori"),
+                            sourceLanguageId = o.optString("sourceLanguageId", "tr-TR"),
+                            targetLanguageId = o.optString("targetLanguageId", "en-US"),
+                            originalText = o.optString("originalText"),
+                            translatedText = o.optString("translatedText"),
+                            transliteration = o.optString("transliteration", ""),
+                            isBuiltIn = false
+                        )
+                    )
+                }
+            }
+            _uiState.update { it.copy(favorites = restoredFavs) }
+            phrasebookStore.saveFavorites(restoredFavs)
+        }
+
+        root.optJSONArray("messages")?.let { arr ->
+            val restoredMessages = buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        TranslationMessage(
+                            id = o.optString("id", UUID.randomUUID().toString()),
+                            side = runCatching { SpeakerSide.valueOf(o.optString("side")) }
+                                .getOrDefault(SpeakerSide.LEFT),
+                            sourceLanguage = SupportedLanguages.findById(o.optString("sourceLangId"))
+                                ?: SupportedLanguages.Turkish,
+                            targetLanguage = SupportedLanguages.findById(o.optString("targetLangId"))
+                                ?: SupportedLanguages.EnglishUS,
+                            originalText = o.optString("originalText"),
+                            translatedText = o.optString("translatedText"),
+                            transliteration = o.optString("transliteration", ""),
+                            translationSource = runCatching {
+                                TranslationSource.valueOf(o.optString("translationSource"))
+                            }.getOrDefault(TranslationSource.OFFLINE),
+                            timestampMillis = o.optLong("timestampMillis", 0L),
+                            isFavorite = o.optBoolean("isFavorite", false)
+                        )
+                    )
+                }
+            }
+            _uiState.update { it.copy(messages = restoredMessages) }
+            historyStore.saveMessages(restoredMessages)
         }
     }
 

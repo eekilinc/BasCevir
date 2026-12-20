@@ -12,6 +12,7 @@ import com.bascevir.app.core.i18n.AppUiLanguage
 import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.feature.translator.domain.AppThemeMode
 import com.bascevir.app.feature.translator.domain.FontScaleOption
+import com.bascevir.app.feature.translator.domain.LanguagePairShortcut
 import com.bascevir.app.feature.translator.domain.TranslationMode
 import com.bascevir.app.feature.translator.domain.TranslationTone
 import com.bascevir.app.feature.translator.domain.VoiceGender
@@ -36,15 +37,40 @@ data class UserPreferences(
     val hapticEnabled: Boolean = true,
     val keepScreenOnEnabled: Boolean = true,
     val saveHistoryEnabled: Boolean = true,
+    val volumeButtonPttEnabled: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
+    val recentPairsRaw: String = "tr-TR>en-US|tr-TR>zh-CN",
     val geminiApiKey: String = "",
     val wifiOnlyDownload: Boolean = true
-)
+) {
+    val recentLanguagePairs: List<LanguagePairShortcut>
+        get() = parsePairs(recentPairsRaw)
+
+    companion object {
+        fun parsePairs(raw: String): List<LanguagePairShortcut> {
+            return raw.split("|")
+                .mapNotNull { entry ->
+                    val parts = entry.split(">")
+                    if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                        LanguagePairShortcut(parts[0].trim(), parts[1].trim())
+                    } else null
+                }
+                .distinct()
+                .take(4)
+        }
+
+        fun serializePairs(pairs: List<LanguagePairShortcut>): String {
+            return pairs.distinct().take(4).joinToString("|") { "${it.leftLanguageId}>${it.rightLanguageId}" }
+        }
+    }
+}
 
 interface UserPreferencesStore {
     val preferencesFlow: Flow<UserPreferences>
     suspend fun setLeftLanguage(id: String)
     suspend fun setRightLanguage(id: String)
     suspend fun setLanguagePair(leftId: String, rightId: String)
+    suspend fun setRecentLanguagePairs(pairs: List<LanguagePairShortcut>)
     suspend fun setTranslationMode(mode: TranslationMode)
     suspend fun setTranslationTone(tone: TranslationTone)
     suspend fun setAppUiLanguage(language: AppUiLanguage)
@@ -56,6 +82,8 @@ interface UserPreferencesStore {
     suspend fun setHapticEnabled(enabled: Boolean)
     suspend fun setKeepScreenOnEnabled(enabled: Boolean)
     suspend fun setSaveHistoryEnabled(enabled: Boolean)
+    suspend fun setVolumeButtonPttEnabled(enabled: Boolean)
+    suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun setGeminiApiKey(apiKey: String)
     suspend fun setWifiOnlyDownload(wifiOnly: Boolean)
     suspend fun resetToDefaults()
@@ -68,6 +96,7 @@ class UserPreferencesRepository(
     private object Keys {
         val LEFT_LANGUAGE_ID = stringPreferencesKey("left_language_id")
         val RIGHT_LANGUAGE_ID = stringPreferencesKey("right_language_id")
+        val RECENT_PAIRS = stringPreferencesKey("recent_pairs")
         val TRANSLATION_MODE = stringPreferencesKey("translation_mode")
         val TRANSLATION_TONE = stringPreferencesKey("translation_tone")
         val APP_UI_LANGUAGE = stringPreferencesKey("app_ui_language")
@@ -79,6 +108,8 @@ class UserPreferencesRepository(
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val SAVE_HISTORY = booleanPreferencesKey("save_history")
+        val VOLUME_BUTTON_PTT = booleanPreferencesKey("volume_button_ptt")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
     }
@@ -123,6 +154,9 @@ class UserPreferencesRepository(
                 hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
                 keepScreenOnEnabled = prefs[Keys.KEEP_SCREEN_ON] ?: true,
                 saveHistoryEnabled = prefs[Keys.SAVE_HISTORY] ?: true,
+                volumeButtonPttEnabled = prefs[Keys.VOLUME_BUTTON_PTT] ?: false,
+                hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+                recentPairsRaw = prefs[Keys.RECENT_PAIRS] ?: "tr-TR>en-US|tr-TR>zh-CN",
                 geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
                 wifiOnlyDownload = prefs[Keys.WIFI_ONLY_DOWNLOAD] ?: true
             )
@@ -140,6 +174,12 @@ class UserPreferencesRepository(
         context.userPreferencesDataStore.edit {
             it[Keys.LEFT_LANGUAGE_ID] = leftId
             it[Keys.RIGHT_LANGUAGE_ID] = rightId
+        }
+    }
+
+    override suspend fun setRecentLanguagePairs(pairs: List<LanguagePairShortcut>) {
+        context.userPreferencesDataStore.edit {
+            it[Keys.RECENT_PAIRS] = UserPreferences.serializePairs(pairs)
         }
     }
 
@@ -187,6 +227,14 @@ class UserPreferencesRepository(
         context.userPreferencesDataStore.edit { it[Keys.SAVE_HISTORY] = enabled }
     }
 
+    override suspend fun setVolumeButtonPttEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { it[Keys.VOLUME_BUTTON_PTT] = enabled }
+    }
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.userPreferencesDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
     override suspend fun setGeminiApiKey(apiKey: String) {
         context.userPreferencesDataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
     }
@@ -199,6 +247,7 @@ class UserPreferencesRepository(
         context.userPreferencesDataStore.edit { prefs ->
             val savedKey = prefs[Keys.GEMINI_API_KEY]
             prefs.clear()
+            prefs[Keys.ONBOARDING_COMPLETED] = true
             if (!savedKey.isNullOrBlank()) {
                 prefs[Keys.GEMINI_API_KEY] = savedKey
             }

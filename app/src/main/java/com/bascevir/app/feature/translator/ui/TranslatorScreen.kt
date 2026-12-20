@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -54,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bascevir.app.core.i18n.UiStrings
 import com.bascevir.app.core.i18n.stringsFor
 import com.bascevir.app.core.model.SupportedLanguage
+import com.bascevir.app.core.model.SupportedLanguages
 import com.bascevir.app.core.ocr.OcrManager
 import com.bascevir.app.core.theme.BasCevirColors
 import com.bascevir.app.core.update.UpdateCheckState
@@ -89,8 +93,10 @@ import com.bascevir.app.feature.translator.ui.components.ConversationFeed
 import com.bascevir.app.feature.translator.ui.components.DualMicDock
 import com.bascevir.app.feature.translator.ui.components.LanguagePickerSheet
 import com.bascevir.app.feature.translator.ui.components.LanguageSelectorBar
+import com.bascevir.app.feature.translator.ui.components.OnboardingDialog
 import com.bascevir.app.feature.translator.ui.components.SplitFaceToFaceView
 import com.bascevir.app.feature.translator.ui.components.TopHeaderBar
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -103,6 +109,41 @@ fun TranslatorScreen(
     val context = LocalContext.current
     val currentView = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = viewModel.buildBackupJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                Toast.makeText(context, strings.backupDone, Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, strings.backupFailed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val json = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                viewModel.restoreFromBackupJson(json).onSuccess {
+                    Toast.makeText(context, strings.backupRestored, Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, strings.backupFailed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -137,6 +178,7 @@ fun TranslatorScreen(
     var showKeyboardDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var isSearchOpen by remember { mutableStateOf(false) }
     var fullscreenMessage by remember { mutableStateOf<TranslationMessage?>(null) }
     var editingMessage by remember { mutableStateOf<TranslationMessage?>(null) }
     var pendingMicSideAfterPermission by remember { mutableStateOf<SpeakerSide?>(null) }
@@ -202,17 +244,24 @@ fun TranslatorScreen(
                 hasMessages = uiState.messages.isNotEmpty(),
                 faceToFaceMode = uiState.faceToFaceMode,
                 hasUpdateAvailable = hasUpdateAvailable,
+                isSearchOpen = isSearchOpen,
                 strings = strings,
+                onToggleSearch = {
+                    isSearchOpen = !isSearchOpen
+                    if (!isSearchOpen) viewModel.setSearchQuery("")
+                },
                 onRequestClearMessages = { showClearConfirmDialog = true },
                 onToggleFaceToFace = viewModel::toggleFaceToFaceMode,
                 onOpenPhrasebook = { showPhrasebook = true },
                 onOpenModeAndPacks = {
                     viewModel.refreshDownloadedModels()
+                    viewModel.refreshTtsAvailability()
                     modeSheetInitialTab = 0
                     showModeSheet = true
                 },
                 onOpenGeneralSettings = {
                     viewModel.refreshDownloadedModels()
+                    viewModel.refreshTtsAvailability()
                     modeSheetInitialTab = 2
                     showModeSheet = true
                 }
@@ -226,6 +275,92 @@ fun TranslatorScreen(
                 onRightClick = { pickerSide = SpeakerSide.RIGHT },
                 onSwapClick = viewModel::swapLanguages
             )
+
+            // Hizli Dil Cifti Kisayol Cipleri
+            if (uiState.recentLanguagePairs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    uiState.recentLanguagePairs.forEach { pair ->
+                        val lLang = SupportedLanguages.findById(pair.leftLanguageId)
+                        val rLang = SupportedLanguages.findById(pair.rightLanguageId)
+                        if (lLang != null && rLang != null) {
+                            val isActive =
+                                (uiState.leftLanguage.id == lLang.id && uiState.rightLanguage.id == rLang.id) ||
+                                    (uiState.leftLanguage.id == rLang.id && uiState.rightLanguage.id == lLang.id)
+                            val label = "${lLang.bcp47Tag.substringBefore("-").uppercase()} ⇄ ${
+                                rLang.bcp47Tag.substringBefore("-").uppercase()
+                            }"
+                            Text(
+                                text = label,
+                                color = if (isActive) BasCevirColors.RightSpeakerAccent else BasCevirColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isActive) BasCevirColors.RightSpeakerAccent.copy(alpha = 0.16f)
+                                        else BasCevirColors.Surface
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isActive) BasCevirColors.RightSpeakerAccent.copy(alpha = 0.5f)
+                                        else BasCevirColors.Border,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { viewModel.applyLanguagePairShortcut(pair) }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Gecmiste Arama & Sohbeti Disa Aktarma Cubugu
+            if (isSearchOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = viewModel::setSearchQuery,
+                        placeholder = { Text(strings.searchHistoryHint, fontSize = 13.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = BasCevirColors.RightSpeakerAccent,
+                            unfocusedBorderColor = BasCevirColors.Border,
+                            focusedTextColor = BasCevirColors.TextPrimary,
+                            unfocusedTextColor = BasCevirColors.TextPrimary
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            val exportText = viewModel.exportConversationAsText()
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, exportText)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, strings.exportChat))
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = strings.exportChat,
+                            tint = BasCevirColors.LeftSpeakerAccent
+                        )
+                    }
+                }
+            }
 
             if (!uiState.updateBannerDismissed) {
                 val availableRelease = when (val st = uiState.updateState) {
@@ -327,8 +462,18 @@ fun TranslatorScreen(
                 }
             }
 
+            val displayedMessages = remember(uiState.messages, uiState.searchQuery) {
+                val q = uiState.searchQuery.trim().lowercase()
+                if (q.isEmpty()) uiState.messages
+                else uiState.messages.filter {
+                    it.originalText.lowercase().contains(q) ||
+                        it.translatedText.lowercase().contains(q) ||
+                        it.transliteration.lowercase().contains(q)
+                }
+            }
+
             ConversationFeed(
-                messages = uiState.messages,
+                messages = displayedMessages,
                 phase = uiState.phase,
                 leftLanguage = uiState.leftLanguage,
                 rightLanguage = uiState.rightLanguage,
@@ -472,9 +617,12 @@ fun TranslatorScreen(
     if (showPhrasebook) {
         PhrasebookSheet(
             favorites = uiState.favorites,
+            leftLanguage = uiState.leftLanguage,
+            rightLanguage = uiState.rightLanguage,
             strings = strings,
             onSpeakPhrase = viewModel::speakFavorite,
             onAddToChat = { viewModel.addPhraseToConversation(it) },
+            onAddCustomPhrase = viewModel::addCustomPhrase,
             onDeleteFavorite = viewModel::deleteFavorite,
             onDismiss = { showPhrasebook = false }
         )
@@ -518,6 +666,13 @@ fun TranslatorScreen(
             onToggleHaptic = viewModel::setHapticEnabled,
             onToggleKeepScreenOn = viewModel::setKeepScreenOnEnabled,
             onToggleSaveHistory = viewModel::setSaveHistoryEnabled,
+            onToggleVolumePtt = viewModel::setVolumeButtonPttEnabled,
+            onBackupExport = { backupExportLauncher.launch("bascevir-backup.json") },
+            onBackupImport = { backupImportLauncher.launch(arrayOf("application/json", "*/*")) },
+            onReplayOnboarding = {
+                showModeSheet = false
+                viewModel.showOnboardingAgain()
+            },
             onResetSettings = {
                 viewModel.resetSettingsToDefaults()
                 Toast.makeText(context, strings.settingsReset, Toast.LENGTH_SHORT).show()
@@ -604,6 +759,14 @@ fun TranslatorScreen(
                     Text(strings.cancel, color = BasCevirColors.TextSecondary)
                 }
             }
+        )
+    }
+
+    if (!uiState.hasCompletedOnboarding) {
+        OnboardingDialog(
+            language = uiState.appUiLanguage,
+            strings = strings,
+            onDismiss = viewModel::completeOnboarding
         )
     }
 
