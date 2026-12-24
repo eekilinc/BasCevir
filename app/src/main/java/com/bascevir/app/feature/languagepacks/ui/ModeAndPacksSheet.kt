@@ -865,60 +865,124 @@ private fun GeneralAndAboutTab(
 
             HorizontalDivider(color = BasCevirColors.Border.copy(alpha = 0.6f))
 
-            val updateStatusText = when (val st = uiState.updateState) {
-                is UpdateCheckState.Idle -> "GitHub Releases"
-                is UpdateCheckState.Checking -> strings.checkingUpdates
-                is UpdateCheckState.UpToDate -> "v${st.currentVersion} ✓"
-                is UpdateCheckState.Available -> "${st.release.tagName}"
-                is UpdateCheckState.Downloading -> "%${(st.progress * 100).toInt()}"
-                is UpdateCheckState.ReadyToInstall -> "${st.release.tagName} ✓"
-                is UpdateCheckState.Error -> st.message
-            }
-            val canInstallOrUpdate = uiState.updateState is UpdateCheckState.Available ||
-                uiState.updateState is UpdateCheckState.ReadyToInstall
+            if (BuildConfig.SELF_UPDATE_ENABLED) {
+                val updateStatusText = when (val st = uiState.updateState) {
+                    is UpdateCheckState.Idle -> "GitHub Releases"
+                    is UpdateCheckState.Checking -> strings.checkingUpdates
+                    is UpdateCheckState.UpToDate -> "v${st.currentVersion} ✓"
+                    is UpdateCheckState.Available -> "${st.release.tagName}"
+                    is UpdateCheckState.Downloading -> "%${(st.progress * 100).toInt()}"
+                    is UpdateCheckState.ReadyToInstall -> "${st.release.tagName} ✓"
+                    is UpdateCheckState.Error -> st.message
+                }
+                val canInstallOrUpdate = uiState.updateState is UpdateCheckState.Available ||
+                    uiState.updateState is UpdateCheckState.ReadyToInstall
 
-            Button(
-                onClick = if (canInstallOrUpdate) onStartUpdate else onCheckForUpdates,
-                enabled = uiState.updateState !is UpdateCheckState.Checking &&
-                    uiState.updateState !is UpdateCheckState.Downloading,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (canInstallOrUpdate) {
-                        BasCevirColors.LeftSpeakerAccent
+                Button(
+                    onClick = if (canInstallOrUpdate) onStartUpdate else onCheckForUpdates,
+                    enabled = uiState.updateState !is UpdateCheckState.Checking &&
+                        uiState.updateState !is UpdateCheckState.Downloading,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (canInstallOrUpdate) {
+                            BasCevirColors.LeftSpeakerAccent
+                        } else {
+                            BasCevirColors.RightSpeakerAccent
+                        },
+                        contentColor = BasCevirColors.OnAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = when (uiState.updateState) {
+                            is UpdateCheckState.Checking -> strings.checkingUpdates
+                            is UpdateCheckState.Available -> strings.downloadAndInstall
+                            is UpdateCheckState.Downloading -> strings.downloading
+                            is UpdateCheckState.ReadyToInstall -> strings.startInstall
+                            else -> strings.checkUpdates
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+                Text(
+                    text = updateStatusText,
+                    color = if (uiState.updateState is UpdateCheckState.Error) {
+                        BasCevirColors.ErrorRed
                     } else {
-                        BasCevirColors.RightSpeakerAccent
+                        BasCevirColors.TextSecondary
                     },
-                    contentColor = BasCevirColors.OnAccent
-                ),
+                    fontSize = 11.sp
+                )
+            } else {
+                Button(
+                    onClick = {
+                        val playIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}")
+                        )
+                        runCatching { context.startActivity(playIntent) }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BasCevirColors.RightSpeakerAccent,
+                        contentColor = BasCevirColors.OnAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                            "Google Play'de Görüntüle"
+                        } else {
+                            "View on Google Play"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val privacyIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(BuildConfig.PRIVACY_POLICY_URL)
+                    )
+                    runCatching { context.startActivity(privacyIntent) }
+                },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = when (uiState.updateState) {
-                        is UpdateCheckState.Checking -> strings.checkingUpdates
-                        is UpdateCheckState.Available -> strings.downloadAndInstall
-                        is UpdateCheckState.Downloading -> strings.downloading
-                        is UpdateCheckState.ReadyToInstall -> strings.startInstall
-                        else -> strings.checkUpdates
+                    text = if (uiState.appUiLanguage == AppUiLanguage.TR) {
+                        "Gizlilik Politikası"
+                    } else {
+                        "Privacy Policy"
                     },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    color = BasCevirColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = BasCevirColors.TextSecondary,
+                    modifier = Modifier.size(15.dp)
                 )
             }
-            Text(
-                text = updateStatusText,
-                color = if (uiState.updateState is UpdateCheckState.Error) {
-                    BasCevirColors.ErrorRed
-                } else {
-                    BasCevirColors.TextSecondary
-                },
-                fontSize = 11.sp
-            )
 
             OutlinedButton(
                 onClick = {

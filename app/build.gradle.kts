@@ -18,6 +18,10 @@ val geminiApiKey: String = (
 
 val releaseKeystorePath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 
+// Play Store (.aab) derlemesinde ABI splits kapatilir; GitHub APK dagitiminda -PenableAbiSplits=true ile acilir.
+val enableAbiSplits: Boolean = (project.findProperty("enableAbiSplits") as? String)
+    ?.equals("true", ignoreCase = true) == true
+
 android {
     namespace = "com.bascevir.app"
     compileSdk = 36
@@ -26,11 +30,30 @@ android {
         applicationId = "com.bascevir.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("APP_VERSION_CODE")?.toIntOrNull()) ?: 1
+        versionCode = (System.getenv("APP_VERSION_CODE")?.toIntOrNull()) ?: 10
         versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
+        buildConfigField(
+            "String",
+            "PRIVACY_POLICY_URL",
+            "\"https://github.com/eekilinc/BasCevir/blob/main/docs/privacy-policy.md\""
+        )
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            // GitHub Releases surumunde uygulama ici APK guncelleyici aktiftir
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            // Google Play surumunde REQUEST_INSTALL_PACKAGES ve self-update KAPALIDIR (Play politikasi uyumu)
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
+        }
     }
 
     signingConfigs {
@@ -46,7 +69,7 @@ android {
 
     splits {
         abi {
-            isEnable = true
+            isEnable = enableAbiSplits
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = true
@@ -77,6 +100,19 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    bundle {
+        language {
+            // Tum ceviri arayuz dilleri ve sistem locale'leri AAB'de korunsun
+            enableSplit = false
+        }
+        density {
+            enableSplit = true
+        }
+        abi {
+            enableSplit = true
+        }
     }
 }
 

@@ -54,7 +54,8 @@ class TranslatorViewModel(
     private val updateService: AppUpdateService,
     private val isOnlineFlow: StateFlow<Boolean>,
     private val buildConfigApiKey: String,
-    private val currentVersionName: String
+    private val currentVersionName: String,
+    private val selfUpdateEnabled: Boolean = true
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -72,7 +73,7 @@ class TranslatorViewModel(
         loadInitialFavorites()
         refreshDownloadedModels()
         speechController.warmUp()
-        if (isOnlineFlow.value) {
+        if (selfUpdateEnabled && isOnlineFlow.value) {
             checkForUpdates(manual = false)
         }
     }
@@ -1057,6 +1058,7 @@ $msgItems
     }
 
     fun checkForUpdates(manual: Boolean = true) {
+        if (!selfUpdateEnabled) return
         if (_uiState.value.updateState is UpdateCheckState.Checking ||
             _uiState.value.updateState is UpdateCheckState.Downloading
         ) {
@@ -1192,7 +1194,8 @@ $msgItems
         private val updateService: AppUpdateService,
         private val isOnlineFlow: StateFlow<Boolean>,
         private val buildConfigApiKey: String,
-        private val currentVersionName: String
+        private val currentVersionName: String,
+        private val selfUpdateEnabled: Boolean = true
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1207,7 +1210,8 @@ $msgItems
                 updateService = updateService,
                 isOnlineFlow = isOnlineFlow,
                 buildConfigApiKey = buildConfigApiKey,
-                currentVersionName = currentVersionName
+                currentVersionName = currentVersionName,
+                selfUpdateEnabled = selfUpdateEnabled
             ) as T
         }
     }

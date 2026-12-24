@@ -80,7 +80,8 @@ class AppContainer(
             updateService = updateManager,
             isOnlineFlow = networkMonitor.isOnline,
             buildConfigApiKey = BuildConfig.GEMINI_API_KEY,
-            currentVersionName = BuildConfig.VERSION_NAME
+            currentVersionName = BuildConfig.VERSION_NAME,
+            selfUpdateEnabled = BuildConfig.SELF_UPDATE_ENABLED
         )
     }
 }

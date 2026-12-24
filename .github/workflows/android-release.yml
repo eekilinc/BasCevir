@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Opsiyonel Release etiketi (orn. v0.4.0) — bos birakilirsa sadece artifact uretir'
+        description: 'Opsiyonel Release etiketi (orn. v1.0.1) — bos birakilirsa sadece artifact uretir'
         required: false
         default: ''
 
@@ -54,8 +54,10 @@ jobs:
           else
             echo "is_release=false" >> "$GITHUB_OUTPUT"
             echo "tag=dev-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-            echo "version_name=0.4.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "version_name=1.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
+          # Play Store versionCode'un her yeni yuklemede artmasi icin +100 ofseti
+          echo "version_code=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
 
       - name: Prepare Release Keystore
         env:
@@ -89,22 +91,29 @@ jobs:
             echo "KEY_PASSWORD=bascevir123" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+      - name: Run Unit Tests (GitHub flavor)
+        run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
 
-      - name: Build Optimized Release APKs (R8 + ABI Splits)
+      - name: Build GitHub Release APKs (R8 + ABI Splits)
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true --stacktrace
 
-      - name: Prepare APK files
+      - name: Build Google Play Store AAB (Policy Compliant — No REQUEST_INSTALL_PACKAGES)
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: ./gradlew :app:bundlePlayRelease --stacktrace
+
+      - name: Prepare Release Artifacts
         shell: bash
         run: |
           mkdir -p dist
           TAG="${{ steps.version.outputs.tag }}"
-          for f in app/build/outputs/apk/release/*.apk; do
+          for f in app/build/outputs/apk/github/release/*.apk; do
             base=$(basename "$f")
             case "$base" in
               *arm64-v8a*) cp "$f" "dist/BasCevir-${TAG}-arm64-v8a.apk" ;;
@@ -113,13 +122,14 @@ jobs:
               *) cp "$f" "dist/BasCevir-${TAG}-${base}" ;;
             esac
           done
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "dist/BasCevir-${TAG}-play-store.aab"
           ls -lh dist/
 
-      - name: Upload APK Artifacts
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BasCevir-${{ steps.version.outputs.tag }}-apks
-          path: dist/*.apk
+          name: BasCevir-${{ steps.version.outputs.tag }}-builds
+          path: dist/*
           retention-days: 14
 
       - name: Publish GitHub Release
@@ -133,11 +143,12 @@ jobs:
             ### BasÇevir ${{ steps.version.outputs.tag }}
             Çift yönlü, anlık **sesli & kameralı (OCR)** çeviri uygulaması (**Online Gemini AI + Offline ML Kit**).
 
-            #### Hangi APK'yı indirmeliyim?
+            #### Doğrudan Kurulum (Android APK — GitHub Flavor)
             - **Modern telefonlar (önerilen, en küçük boyut):** `BasCevir-${{ steps.version.outputs.tag }}-arm64-v8a.apk`
             - **Eski 32-bit telefonlar:** `BasCevir-${{ steps.version.outputs.tag }}-armeabi-v7a.apk`
             - **Emin değilseniz:** `BasCevir-${{ steps.version.outputs.tag }}-universal.apk`
 
-            *(Uygulama içi güncelleyici cihazınıza en uygun APK'yı otomatik seçer.)*
+            #### Google Play Store Paketi (Play Flavor)
+            - **Play Console yükleme paketi (`REQUEST_INSTALL_PACKAGES` içermez):** `BasCevir-${{ steps.version.outputs.tag }}-play-store.aab`
           files: |
-            dist/*.apk
+            dist/*
